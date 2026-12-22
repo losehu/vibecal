@@ -1,0 +1,436 @@
+:name: STM32U575 RTC/TAMP virtual-time regression
+mach create "stm32u575-rtc-tamp-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_rtc_tamp_test.repl
+
+# Exact SVD/RM reset values through both security aliases.
+sysbus ReadDoubleWord 0x56007800
+sysbus ReadDoubleWord 0x46007804
+sysbus ReadDoubleWord 0x5600780C
+sysbus ReadDoubleWord 0x46007810
+sysbus ReadDoubleWord 0x56007814
+sysbus ReadDoubleWord 0x56007C10
+sysbus ReadDoubleWord 0x46007D00
+
+rtcS GetClockRunning
+rtcS GetDbpWriteEnabled
+rtcS GetKernelEdgeCount
+
+# DBP is an independent outer write gate. The RTC WPR sequence then unlocks
+# initialization/calibration registers, but it never advances RTCCLK.
+sysbus WriteDoubleWord 0x56007D00 0xA5A5A5A5
+sysbus ReadDoubleWord 0x46007D00
+rtcS GetDbpWriteViolationCount
+rtcS SetDbpWriteEnabled true
+sysbus WriteDoubleWord 0x56007824 0xCA
+sysbus WriteDoubleWord 0x56007824 0x53
+sysbus WriteDoubleWord 0x5600780C 0x80
+sysbus ReadDoubleWord 0x4600780C
+emulation RunFor "0.007"
+sysbus ReadDoubleWord 0x5600780C
+emulation RunFor "0.001"
+sysbus ReadDoubleWord 0x4600780C
+
+# 256 Hz / (PREDIV_A+1=8) / (PREDIV_S+1=32) = exactly 1 Hz.
+# Start at 28-Feb-2024 23:59:58 and cross the leap-day boundary.
+sysbus WriteDoubleWord 0x56007810 0x0007001F
+sysbus WriteDoubleWord 0x56007800 0x00235958
+sysbus WriteDoubleWord 0x56007804 0x00242228
+sysbus WriteDoubleWord 0x5600780C 0x0
+rtcS GetCurrentSubseconds
+rtcS GetCurrentTime
+rtcS GetCurrentDate
+emulation RunFor "0.015"
+rtcS GetCurrentSubseconds
+emulation RunFor "0.001"
+rtcS GetCurrentSubseconds
+emulation RunFor "2.010"
+rtcS GetCalendarSecondCount
+rtcS GetCurrentSubseconds
+rtcS GetCurrentTime
+rtcS GetCurrentDate
+sysbus ReadDoubleWord 0x46007800
+sysbus ReadDoubleWord 0x56007804
+
+# Alarm A compares BCD calendar fields and one subsecond MSB. Its CR update
+# crosses the documented two-RTCCLK synchronizer before taking effect.
+sysbus WriteDoubleWord 0x56007840 0x80808001
+sysbus WriteDoubleWord 0x56007844 0x01000000
+sysbus WriteDoubleWord 0x56007818 0x00001100
+emulation RunFor "0.007"
+sysbus ReadDoubleWord 0x56007850
+emulation RunFor "0.003"
+emulation RunFor "1.010"
+sysbus ReadDoubleWord 0x46007850
+sysbus ReadDoubleWord 0x46007854
+rtcNS IRQ
+rtcS IRQ
+
+# ES0499 2.19.1: while debug is halted, a matching subsecond alarm can be
+# repeatedly asserted and clearing its flag is ineffective.
+rtcS SetDebugHalted true
+sysbus WriteDoubleWord 0x5600785C 0x1
+sysbus ReadDoubleWord 0x56007850
+rtcS GetEs0499DebugAlarmRepeatCount
+rtcS SetDebugHalted false
+sysbus WriteDoubleWord 0x56007818 0x0
+emulation RunFor "0.008"
+sysbus WriteDoubleWord 0x5600785C 0x1
+sysbus ReadDoubleWord 0x56007850
+
+# The same physical flag routes to the secure IRQ after ALRASEC is set.
+sysbus WriteDoubleWord 0x56007840 0x80808002
+sysbus WriteDoubleWord 0x56007820 0x1
+sysbus WriteDoubleWord 0x56007818 0x00001100
+emulation RunFor "1.020"
+sysbus ReadDoubleWord 0x46007854
+sysbus ReadDoubleWord 0x56007858
+rtcNS IRQ
+rtcS IRQ
+sysbus WriteDoubleWord 0x56007818 0x0
+emulation RunFor "0.008"
+sysbus WriteDoubleWord 0x5600785C 0x1
+sysbus WriteDoubleWord 0x56007820 0x0
+
+# WUT=0 and RTCCLK/2 produces WUTF after one down-counter tick; neither reads
+# nor host time consume a tick.
+sysbus WriteDoubleWord 0x56007814 0x0
+sysbus WriteDoubleWord 0x56007818 0x00004403
+emulation RunFor "0.007"
+sysbus ReadDoubleWord 0x56007850
+emulation RunFor "0.005"
+sysbus ReadDoubleWord 0x46007850
+sysbus ReadDoubleWord 0x46007854
+rtcNS IRQ
+rtcS GetWakeupCounter
+sysbus WriteDoubleWord 0x56007818 0x0
+emulation RunFor "0.008"
+sysbus WriteDoubleWord 0x5600785C 0x4
+
+# External timestamp is latched after the public two-ck_apre upper bound.
+sysbus WriteDoubleWord 0x56007818 0x00008800
+emulation RunFor "0.008"
+rtcS OnGPIO 0 true
+emulation RunFor "0.070"
+sysbus ReadDoubleWord 0x56007850
+sysbus ReadDoubleWord 0x56007830
+sysbus ReadDoubleWord 0x56007834
+sysbus ReadDoubleWord 0x56007838
+sysbus WriteDoubleWord 0x5600785C 0x18
+
+# LSE keeps the actual calendar alive in Stop/Standby/Shutdown, while APB
+# shadow copies freeze until exit and then resume on the two-cycle boundary.
+sysbus ReadDoubleWord 0x56007800
+sysbus ReadDoubleWord 0x56007804
+rtcS SetStopMode true
+rtcS GetClockRunning
+emulation RunFor "1.010"
+rtcS GetCurrentTime
+sysbus ReadDoubleWord 0x46007800
+sysbus ReadDoubleWord 0x46007804
+rtcS SetStopMode false
+emulation RunFor "0.010"
+sysbus ReadDoubleWord 0x46007800
+sysbus ReadDoubleWord 0x46007804
+rtcS SetStandbyMode true
+rtcS GetClockRunning
+emulation RunFor "1.010"
+rtcS GetCurrentTime
+sysbus ReadDoubleWord 0x46007800
+sysbus ReadDoubleWord 0x46007804
+rtcS SetStandbyMode false
+emulation RunFor "0.010"
+sysbus ReadDoubleWord 0x46007800
+sysbus ReadDoubleWord 0x46007804
+rtcS SetShutdownMode true
+rtcS GetClockRunning
+emulation RunFor "1.010"
+rtcS GetCurrentTime
+sysbus ReadDoubleWord 0x46007800
+sysbus ReadDoubleWord 0x46007804
+rtcS SetShutdownMode false
+emulation RunFor "0.010"
+sysbus ReadDoubleWord 0x46007800
+sysbus ReadDoubleWord 0x46007804
+
+# Alarm B has an independent compare/enable/IRQ path.
+sysbus WriteDoubleWord 0x56007818 0x0
+emulation RunFor "0.008"
+sysbus WriteDoubleWord 0x56007848 0x80808006
+sysbus WriteDoubleWord 0x5600784C 0x0
+sysbus WriteDoubleWord 0x56007818 0x00002200
+emulation RunFor "1.020"
+sysbus ReadDoubleWord 0x56007850
+sysbus ReadDoubleWord 0x46007854
+rtcNS IRQ
+sysbus WriteDoubleWord 0x56007818 0x0
+emulation RunFor "0.008"
+sysbus WriteDoubleWord 0x5600785C 0x2
+
+# Binary mode extends SSR to a free-running 32-bit counter. Alarm A binary
+# comparison plus SSCLR reloads it at the ck_apre boundary.
+sysbus WriteDoubleWord 0x5600780C 0x80
+emulation RunFor "0.008"
+sysbus WriteDoubleWord 0x5600780C 0x180
+sysbus WriteDoubleWord 0x5600780C 0x100
+sysbus WriteDoubleWord 0x56007870 0xFFFFFFFE
+sysbus WriteDoubleWord 0x56007844 0x80000000
+sysbus WriteDoubleWord 0x56007818 0x00001100
+emulation RunFor "0.055"
+rtcS GetCurrentSubseconds
+sysbus ReadDoubleWord 0x56007850
+sysbus ReadDoubleWord 0x46007854
+rtcNS IRQ
+sysbus WriteDoubleWord 0x56007818 0x0
+emulation RunFor "0.008"
+sysbus WriteDoubleWord 0x5600785C 0x1
+
+# Mixed BIN=10 mode keeps the BCD calendar and increments it whenever
+# SSR[7:0] reaches zero (BCDU=0). PREDIV_A=0 makes that exactly one second.
+sysbus WriteDoubleWord 0x5600780C 0x180
+emulation RunFor "0.008"
+sysbus WriteDoubleWord 0x56007810 0x000000FF
+sysbus WriteDoubleWord 0x56007800 0x00000000
+sysbus WriteDoubleWord 0x56007804 0x00244229
+sysbus WriteDoubleWord 0x5600780C 0x280
+sysbus WriteDoubleWord 0x5600780C 0x200
+emulation RunFor "1.030"
+rtcS GetCurrentSubseconds
+rtcS GetCurrentTime
+sysbus ReadDoubleWord 0x5600780C
+
+# Backup words are shared by S/NS aliases and survive a system reset.
+sysbus WriteDoubleWord 0x56007D00 0x11223344
+sysbus ReadDoubleWord 0x46007D00
+rtcS SystemReset
+sysbus ReadDoubleWord 0x56007D00
+sysbus ReadDoubleWord 0x56007800
+rtcS GetDbpWriteEnabled
+rtcS SetDbpWriteEnabled true
+
+# Three backup protection zones: BKP0..1 secure R/W, BKP2..3 secure-write,
+# and BKP4..31 non-secure R/W.
+sysbus WriteDoubleWord 0x56007C20 0x00040002
+sysbus WriteDoubleWord 0x46007D00 0xDEADBEEF
+sysbus ReadDoubleWord 0x46007D00
+sysbus ReadDoubleWord 0x56007D00
+sysbus WriteDoubleWord 0x56007D08 0xAABBCCDD
+sysbus WriteDoubleWord 0x46007D08 0xDEADBEEF
+sysbus ReadDoubleWord 0x46007D08
+sysbus WriteDoubleWord 0x46007D10 0x55667788
+sysbus ReadDoubleWord 0x56007D10
+rtcS GetDeniedTampReadCount
+rtcS GetDeniedTampWriteCount
+
+# Confirmed passive TAMP1 rising edge: flag+IRQ, immediate backup erase, and
+# backup access remains forced to zero until SCR clears the pending flag.
+sysbus WriteDoubleWord 0x56007C20 0x0
+sysbus WriteDoubleWord 0x56007C2C 0x1
+sysbus WriteDoubleWord 0x56007C00 0x1
+tampS OnGPIO 0 true
+sysbus ReadDoubleWord 0x46007C30
+sysbus ReadDoubleWord 0x46007C34
+tampNS IRQ
+tampS IRQ
+sysbus ReadDoubleWord 0x56007D10
+rtcS GetBackupEraseCount
+rtcS GetConfirmedTamperCount
+sysbus WriteDoubleWord 0x56007C3C 0x1
+tampS OnGPIO 0 false
+
+# Potential mode retains the word but blocks access while the flag is set.
+sysbus WriteDoubleWord 0x56007D10 0xCAFEBABE
+sysbus WriteDoubleWord 0x56007C04 0x1
+tampS OnGPIO 0 true
+sysbus ReadDoubleWord 0x56007D10
+rtcS GetPotentialTamperCount
+rtcS GetBackupEraseCount
+sysbus WriteDoubleWord 0x56007C3C 0x1
+sysbus ReadDoubleWord 0x46007D10
+
+# Tamper-generated timestamps use the documented three-ck_apre bound.
+sysbus WriteDoubleWord 0x56007818 0x02008000
+emulation RunFor "0.008"
+tampS OnGPIO 0 false
+tampS OnGPIO 0 true
+emulation RunFor "0.100"
+sysbus ReadDoubleWord 0x56007850
+sysbus ReadDoubleWord 0x56007830
+sysbus WriteDoubleWord 0x5600785C 0x18
+sysbus WriteDoubleWord 0x56007C3C 0x1
+tampS OnGPIO 0 false
+
+# Filtered level detection samples exactly at RTCCLK/256 in this fixture.
+# TAMP1MSK suppresses flag/erase and its IER write is rejected.
+sysbus WriteDoubleWord 0x56007D10 0x0BADF00D
+sysbus WriteDoubleWord 0x56007C04 0x00010000
+sysbus WriteDoubleWord 0x56007C0C 0x0000000F
+sysbus WriteDoubleWord 0x56007C2C 0x1
+tampS OnGPIO 0 true
+tampS OnGPIO 0 false
+emulation RunFor "2.010"
+sysbus ReadDoubleWord 0x56007C30
+sysbus ReadDoubleWord 0x56007D10
+rtcS GetMaskedTamperTriggerCount
+rtcS GetBackupEraseCount
+rtcS GetTampProgrammingViolationCount
+
+# ITAMP6 is a real internal source. Potential mode retains but blocks backup;
+# ES0499 2.19.4 is reproduced for debugger+RDP0 on a VBAT transition.
+sysbus WriteDoubleWord 0x56007C04 0x0
+sysbus WriteDoubleWord 0x56007C0C 0x0
+sysbus WriteDoubleWord 0x56007C08 0x20
+sysbus WriteDoubleWord 0x56007C00 0x00200000
+sysbus WriteDoubleWord 0x56007C2C 0x00200000
+tampS OnGPIO 22 true
+sysbus ReadDoubleWord 0x56007C30
+sysbus ReadDoubleWord 0x56007D10
+sysbus WriteDoubleWord 0x56007C3C 0x00200000
+tampS OnGPIO 22 false
+rtcS SetDebugConnected true
+rtcS SetVbatMode true
+sysbus ReadDoubleWord 0x56007C30
+rtcS GetEs0499ParasiticItamp6Count
+sysbus WriteDoubleWord 0x56007C3C 0x00200000
+rtcS SetVbatMode false
+rtcS SetDebugConnected false
+
+# Monotonic COUNT1 increments on each permitted write, irrespective of data.
+sysbus WriteDoubleWord 0x56007C40 0xDEADBEEF
+sysbus WriteDoubleWord 0x46007C40 0x0
+sysbus ReadDoubleWord 0x56007C40
+
+# Secure TAMP routing denies NS configuration reads and moves IRQ4 to its
+# secure output without creating a second physical register bank.
+sysbus WriteDoubleWord 0x56007C20 0x80000000
+sysbus WriteDoubleWord 0x56007C04 0x1
+sysbus WriteDoubleWord 0x56007C00 0x1
+sysbus WriteDoubleWord 0x56007C2C 0x1
+tampS OnGPIO 0 false
+tampS OnGPIO 0 true
+sysbus ReadDoubleWord 0x56007C00
+sysbus ReadDoubleWord 0x56007C04
+sysbus ReadDoubleWord 0x56007C30
+sysbus ReadDoubleWord 0x46007C00
+sysbus ReadDoubleWord 0x46007C34
+sysbus ReadDoubleWord 0x56007C38
+tampNS IRQ
+tampS IRQ
+sysbus WriteDoubleWord 0x56007C20 0x0
+sysbus WriteDoubleWord 0x56007C3C 0x1
+tampS OnGPIO 0 false
+
+# U575 seed absorption consumes exactly 184 enabled TAMP APB clock cycles.
+# CK_ATPRE=RTCCLK here; the separately documented nine-CK_ATPRE cadence is
+# used only for subsequent PRNG advances. The polynomial remains undisclosed,
+# so deterministic bits are marked by one explicit approximation event.
+sysbus WriteDoubleWord 0x56007C00 0x0
+sysbus WriteDoubleWord 0x56007C10 0x1
+sysbus WriteDoubleWord 0x56007C00 0x1
+sysbus ReadDoubleWord 0x56007C00
+sysbus ReadDoubleWord 0x56007C10
+rtcS GetTampProgrammingViolationCount
+rtcS SetClockEnabled false
+sysbus WriteDoubleWord 0x56007C14 0x11111111
+sysbus WriteDoubleWord 0x56007C14 0x22222222
+sysbus WriteDoubleWord 0x56007C14 0x33333333
+sysbus WriteDoubleWord 0x56007C14 0x44444444
+sysbus ReadDoubleWord 0x56007C18
+emulation RunFor "0.000100"
+rtcS SetApbClockEnabled false
+rtcS GetActiveSeedRunning
+emulation RunFor "0.001000"
+rtcS GetActiveSeedRunning
+rtcS SetApbClockEnabled true
+emulation RunFor "0.000083"
+sysbus ReadDoubleWord 0x56007C18
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x56007C18
+rtcS GetActiveTamperPrngApproximationCount
+
+# With ATCKSEL=0 and ATPER=0, CK_ATPRE is raw RTCCLK and CK_ATPER has
+# the same period. Output 1 presents the consumed PRNG bit for one period,
+# then its complement for one period. The input follows both phases, proving
+# comparison occurs on every CK_ATPRE without creating a tamper event.
+tampS OnGPIO 0 true
+tampS TamperOutput1
+rtcS SetClockEnabled true
+emulation RunFor "0.0038"
+tampS TamperOutput1
+emulation RunFor "0.0002"
+tampS TamperOutput1
+tampS OnGPIO 0 false
+emulation RunFor "0.0038"
+tampS TamperOutput1
+emulation RunFor "0.0002"
+tampS TamperOutput1
+sysbus ReadDoubleWord 0x56007C18
+sysbus ReadDoubleWord 0x56007C30
+sysbus WriteDoubleWord 0x56007C00 0x0
+
+# LPCAL changes the public initialization bounds from 2/4 raw RTCCLK to
+# at most 2 ck_apre on entry and 2 RTCCLK + 1 ck_apre on exit. First restore
+# PREDIV_A=7, then prove the deterministic documented upper-bound choice at
+# 16 and 10 raw edges respectively. The unavailable synchronizer phase is
+# counted explicitly rather than invented.
+sysbus WriteDoubleWord 0x56007824 0xCA
+sysbus WriteDoubleWord 0x56007824 0x53
+sysbus WriteDoubleWord 0x5600780C 0x80
+emulation RunFor "0.009"
+sysbus WriteDoubleWord 0x56007810 0x0007001F
+sysbus WriteDoubleWord 0x5600780C 0x0
+emulation RunFor "0.017"
+sysbus WriteDoubleWord 0x56007828 0x1000
+sysbus WriteDoubleWord 0x5600780C 0x80
+rtcS GetCalendarRunning
+emulation RunFor "0.054"
+sysbus ReadDoubleWord 0x5600780C
+emulation RunFor "0.010"
+sysbus ReadDoubleWord 0x5600780C
+rtcS GetInitializationSynchronizationBoundCount
+sysbus WriteDoubleWord 0x5600780C 0x0
+emulation RunFor "0.035"
+rtcS GetCalendarRunning
+emulation RunFor "0.008"
+rtcS GetCalendarRunning
+rtcS GetInitializationSynchronizationBoundCount
+emulation RunFor "0.100"
+sysbus WriteDoubleWord 0x56007828 0x0
+
+# System reset preserves TAMP configuration/backups but returns DBP and RTC
+# shadows to their reset state; backup-domain reset erases everything.
+rtcS SetDbpWriteEnabled true
+sysbus WriteDoubleWord 0x56007D10 0x12345678
+rtcS SystemReset
+sysbus ReadDoubleWord 0x56007D10
+rtcS SetBackupDomainReset true
+rtcS GetClockRunning
+sysbus ReadDoubleWord 0x56007D10
+rtcS SetClockSource 2 32000
+rtcS SetBackupDomainReset false
+rtcS GetClockRunning
+sysbus ReadDoubleWord 0x56007D10
+rtcS SetStopMode true
+rtcS GetClockRunning
+rtcS SetStandbyMode true
+rtcS GetClockRunning
+rtcS SetShutdownMode true
+rtcS GetClockRunning
+rtcS SetClockSource 1 32768
+rtcS GetClockRunning
+rtcS SetShutdownMode false
+rtcS SetStandbyMode false
+rtcS SetStopMode false
+rtcS GetClockSourceSwitchWithoutBackupResetCount
+rtcS GetSmoothCalibrationApproximationCount
+rtcS GetShiftBoundaryApproximationCount
+rtcS GetReferenceClockUnsupportedEventCount
+rtcS GetActiveTamperPrngApproximationCount
+rtcS GetActiveTamperUnknownRevisionCount
+rtcS GetEs0499ShadowReadRiskCount
+rtcS GetBehavioralGapEventCount
+rtcS GetTypedClockUpdateCount
+rtcS GetTypedClockContractViolationCount
+rtcS GetUnsupportedRtcAccessCount
+rtcS GetUnsupportedTampAccessCount
+rtcS GetUnsupportedSignalCount
+quit

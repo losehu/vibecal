@@ -1,0 +1,46 @@
+// Standalone STM32U575 DMA2D fixture.  There is no CPU and no firmware-state
+// hook: source pixels, CLUTs and destinations are real SystemBus memory.
+
+framebuffer: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x10000
+
+hclkProvider: STMCAL.Tests.STM32U5_HClockTestProvider @ sysbus 0x10000000
+    hclkFrequency: 1000000
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ClockInterfaces.cs
+        include @STMCAL_STM32U5SYSCFGTestProvider.cs
+        include @../peripherals/STMCAL_STM32U5GTZCController.cs
+        include @../peripherals/STMCAL_STM32U5DMA2D.cs
+
+gtzcIrq: STMCAL.STM32U5_GTZC_TZIC @ sysbus 0x50032800
+    instance: 1
+    secureAlias: true
+
+tzscS: STMCAL.STM32U5_GTZC_TZSC @ sysbus 0x50032400
+    instance: 1
+    secureAlias: true
+    interruptController: gtzcIrq
+
+tzscNS: STMCAL.STM32U5_GTZC_TZSC @ sysbus 0x40032400
+    instance: 1
+    secureAlias: false
+    sharedController: tzscS
+
+dma2dS: STMCAL.STM32U5_DMA2D @ sysbus 0x5002B000
+    secureAlias: true
+    hclkFrequency: 1000000
+    clockEnabled: true
+    clockProvider: hclkProvider
+    accessController: tzscS
+    violationController: gtzcIrq
+
+dma2dNS: STMCAL.STM32U5_DMA2D @ sysbus 0x4002B000
+    secureAlias: false
+    sharedDma2d: dma2dS
+
+// Test-only unprivileged frontend.  A real Cortex-M33 transaction overrides
+// this monitor fallback with Renode's live security/privilege context.
+dma2dUnprivileged: STMCAL.STM32U5_DMA2D @ sysbus 0x10001000
+    secureAlias: true
+    privilegedAccess: false
+    sharedDma2d: dma2dS

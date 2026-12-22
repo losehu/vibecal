@@ -1,0 +1,12 @@
+// Standalone STM32U575 RNG with shared Secure/non-secure bus views.
+
+rng: STMCAL.STM32U5_RNG @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x420C0800; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x520C0800; size: 0x400 }
+    }
+    hclkFrequency: 160000000
+    rngClockFrequency: 48000000
+    clockEnabled: true
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ClockInterfaces.cs
+        include @../peripherals/STMCAL_STM32U5RNG.cs

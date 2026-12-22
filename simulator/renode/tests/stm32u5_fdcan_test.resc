@@ -1,0 +1,288 @@
+:name: STM32U575 FDCAN1 behavioral-partial regression
+:description: Exact U575 registers/message RAM/filter/FIFO/IRQ and virtual-kernel digital CAN/CAN-FD timing over a real Renode CANHub.
+
+mach create "stm32u575-fdcan-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_fdcan_test.repl
+emulation CreateCANHub "fdcanBus"
+connector Connect fdcan1S fdcanBus
+connector Connect canPeer fdcanBus
+canPeer HasBusConnection
+
+fdcan1S Size
+fdcan1S GetFidelityStatus
+fdcan1S ProductionInterrupt0
+fdcan1S ProductionInterrupt1
+fdcan1S RccResetOffset
+fdcan1S RccEnableOffset
+fdcan1S RccClockSelectOffset
+fdcan1S GetKernelClockFrequency
+fdcan1S GetApbClockFrequency
+sysbus ReadDoubleWord 0x5000A400
+sysbus ReadDoubleWord 0x4000A404
+sysbus ReadDoubleWord 0x5000A418
+sysbus ReadDoubleWord 0x4000A41C
+sysbus ReadDoubleWord 0x5000A42C
+sysbus ReadDoubleWord 0x4000A444
+sysbus ReadDoubleWord 0x5000A484
+sysbus ReadDoubleWord 0x4000A4C4
+
+# Enter CCE, use exactly four kernel clocks per nominal bit, configure one
+# standard dual-ID filter to FIFO0, then leave initialization.
+sysbus WriteDoubleWord 0x5000A418 3
+sysbus WriteDoubleWord 0x4000A41C 0x00000100
+sysbus WriteDoubleWord 0x5000A480 0x00010000
+sysbus WriteDoubleWord 0x4000AC00 0x09230123
+sysbus ReadDoubleWord 0x5000AC00
+sysbus WriteDoubleWord 0x5000A454 1
+sysbus WriteDoubleWord 0x4000A45C 1
+sysbus WriteDoubleWord 0x5000A418 0
+sysbus ReadDoubleWord 0x4000A418
+fdcan1S GetNominalKernelCyclesPerBit
+canPeer SendStandard 0x123 "1122334455667788"
+canPeer GetSentCount
+emulation RunFor "0.000001"
+fdcan1S GetInactiveBusFrameCount
+fdcan1S GetReceivedFrameCount
+sysbus ReadDoubleWord 0x4000A490
+sysbus ReadDoubleWord 0x5000ACB0
+sysbus ReadDoubleWord 0x4000ACB4
+sysbus ReadDoubleWord 0x5000ACB8
+sysbus ReadDoubleWord 0x4000ACBC
+sysbus ReadDoubleWord 0x5000A450
+fdcan1S Int0
+fdcan1S Int1
+
+# Acknowledge FIFO0, configure one extended dual-ID filter to FIFO1 and
+# reject all unmatched traffic.
+sysbus WriteDoubleWord 0x5000A494 0
+sysbus WriteDoubleWord 0x4000A450 0x00FFFFFF
+sysbus WriteDoubleWord 0x5000A418 1
+sysbus WriteDoubleWord 0x4000A418 3
+sysbus WriteDoubleWord 0x5000A480 0x01010028
+sysbus WriteDoubleWord 0x4000AC70 0x401ABCDE
+sysbus WriteDoubleWord 0x5000AC74 0x401ABCDE
+sysbus WriteDoubleWord 0x4000A418 0
+canPeer SendExtended 0x1ABCDE "A1B2C3D4"
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x5000A498
+sysbus ReadDoubleWord 0x4000AD88
+sysbus ReadDoubleWord 0x5000AD8C
+sysbus ReadDoubleWord 0x4000AD90
+fdcan1S GetFilterMatchCount
+canPeer SendStandard 0x555 "01"
+emulation RunFor "0.000001"
+fdcan1S GetRejectedFrameCount
+
+# A valid CAN-FD frame while FDOE=0 becomes a real protocol error instead
+# of being silently accepted as a classic frame.
+sysbus WriteDoubleWord 0x5000A450 0x00FFFFFF
+sysbus WriteDoubleWord 0x4000A454 0x00400000
+sysbus WriteDoubleWord 0x5000A458 0x40
+sysbus WriteDoubleWord 0x4000A45C 0x2
+canPeer SendStandardFD 0x321 "000102030405060708090A0B" true
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x5000A440
+sysbus ReadDoubleWord 0x4000A444
+sysbus ReadDoubleWord 0x5000A450
+fdcan1S Int0
+fdcan1S Int1
+
+# Enable FD+BRS, accept nonmatching frames to FIFO0, and prove U575's
+# documented 8-byte receive storage limit preserves bytes beyond byte 7.
+sysbus WriteDoubleWord 0x5000A418 1
+sysbus WriteDoubleWord 0x4000A418 3
+sysbus WriteDoubleWord 0x5000A40C 0
+sysbus WriteDoubleWord 0x4000A480 0
+sysbus WriteDoubleWord 0x5000A418 0x303
+sysbus WriteDoubleWord 0x4000A418 0x300
+sysbus WriteDoubleWord 0x5000ACC0 0xDEADBEEF
+canPeer SendStandardFD 0x321 "000102030405060708090A0B" true
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x4000A490
+sysbus ReadDoubleWord 0x5000ACB0
+sysbus ReadDoubleWord 0x4000ACB4
+sysbus ReadDoubleWord 0x5000ACB8
+sysbus ReadDoubleWord 0x4000ACBC
+sysbus ReadDoubleWord 0x5000ACC0
+fdcan1S GetRxDiscardedFdByteCount
+sysbus ReadDoubleWord 0x4000A444
+
+# Tx buffer 0: standard CAN-FD+BRS, DLC=12, EFC=1, marker=0xA5.
+sysbus WriteDoubleWord 0x5000AE78 0x0C840000
+sysbus WriteDoubleWord 0x4000AE7C 0xA5B90000
+sysbus WriteDoubleWord 0x5000AE80 0x44332211
+sysbus WriteDoubleWord 0x4000AE84 0x88776655
+sysbus WriteDoubleWord 0x5000A4DC 1
+sysbus WriteDoubleWord 0x4000A4CC 1
+fdcan1S IsTransmissionBusy
+sysbus ReadDoubleWord 0x5000A4C8
+fdcan1S GetLastFrameNominalBits
+fdcan1S GetLastFrameDataBits
+fdcan1S GetLastDynamicStuffBits
+fdcan1S GetLastFixedStuffBits
+fdcan1S GetScheduledTxKernelCycles
+sysbus WriteDoubleWord 0x5000A450 0x00FFFFFF
+sysbus WriteDoubleWord 0x4000A454 0x00000480
+sysbus WriteDoubleWord 0x5000A458 0x4
+sysbus WriteDoubleWord 0x4000A45C 0x3
+emulation RunFor "0.000499"
+fdcan1S IsTransmissionBusy
+fdcan1S GetRemainingTxKernelCycles
+canPeer GetReceivedCount
+sysbus ReadDoubleWord 0x5000A4C8
+emulation RunFor "0.000001"
+fdcan1S IsTransmissionBusy
+canPeer GetReceivedCount
+canPeer GetLastIdentifier
+canPeer GetLastLength
+canPeer GetLastDataByte 7
+canPeer GetLastDataByte 8
+canPeer GetLastDataByte 11
+canPeer GetLastFD
+canPeer GetLastBRS
+sysbus ReadDoubleWord 0x4000A4D4
+sysbus ReadDoubleWord 0x5000A4E4
+sysbus ReadDoubleWord 0x4000AE60
+sysbus ReadDoubleWord 0x5000AE64
+sysbus ReadDoubleWord 0x4000A450
+fdcan1S Int0
+fdcan1S Int1
+fdcan1S GetTxPaddedCcByteCount
+fdcan1S GetCompletedTxCount
+fdcan1S GetCANHubWireFeedbackUnavailableCount
+
+# A second, classical frame proves live pause and frequency retiming.  Buffer
+# 2 is queued then canceled before it can start.
+sysbus WriteDoubleWord 0x5000AEC0 0x04000000
+sysbus WriteDoubleWord 0x4000AEC4 0x00080000
+sysbus WriteDoubleWord 0x5000AEC8 0
+sysbus WriteDoubleWord 0x4000AECC 0
+sysbus WriteDoubleWord 0x5000AF08 0x08000000
+sysbus WriteDoubleWord 0x4000AF0C 0x00010000
+sysbus WriteDoubleWord 0x5000A4E0 0x6
+sysbus WriteDoubleWord 0x4000A4CC 0x6
+fdcan1S GetActiveTxBuffer
+fdcan1S GetScheduledTxKernelCycles
+sysbus WriteDoubleWord 0x5000A4D0 0x4
+sysbus ReadDoubleWord 0x4000A4C8
+sysbus ReadDoubleWord 0x5000A4D8
+fdcan1S GetCancelledTxCount
+emulation RunFor "0.000010"
+fdcan1S GetRemainingTxKernelCycles
+fdcan1S OnGPIO 0 false
+emulation RunFor "0.002"
+fdcan1S GetRemainingTxKernelCycles
+fdcanClock SetKernelFrequency 2000000
+fdcan1S GetKernelClockFrequency
+fdcan1S GetRemainingTxKernelCycles
+fdcan1S OnGPIO 0 true
+emulation RunFor "0.0002445"
+fdcan1S IsTransmissionBusy
+fdcan1S GetRemainingTxKernelCycles
+emulation RunFor "0.0000005"
+fdcan1S IsTransmissionBusy
+fdcan1S GetRemainingTxKernelCycles
+emulation RunFor "0.0000005"
+fdcan1S IsTransmissionBusy
+canPeer GetReceivedCount
+canPeer GetLastIdentifier
+canPeer GetLastFD
+sysbus ReadDoubleWord 0x5000A4D4
+sysbus ReadDoubleWord 0x4000A4D8
+fdcan1S GetCompletedTxCount
+
+# Fixed three-element Rx FIFO: blocking mode drops the fourth message;
+# overwrite mode advances both indices and records the lost element.
+sysbus WriteDoubleWord 0x5000A418 0x301
+sysbus WriteDoubleWord 0x4000A418 0x303
+sysbus WriteDoubleWord 0x5000A480 0
+sysbus WriteDoubleWord 0x4000A418 0x300
+canPeer SendStandard 1 "01"
+emulation RunFor "0.000002"
+canPeer SendStandard 2 "02"
+emulation RunFor "0.000002"
+canPeer SendStandard 3 "03"
+emulation RunFor "0.000002"
+canPeer SendStandard 4 "04"
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x5000A490
+fdcan1S GetRxFIFOBlockingDropCount
+sysbus WriteDoubleWord 0x4000A418 0x301
+sysbus WriteDoubleWord 0x5000A418 0x303
+sysbus WriteDoubleWord 0x4000A480 0x200
+sysbus WriteDoubleWord 0x5000A418 0x300
+canPeer SendStandard 5 "05"
+emulation RunFor "0.000002"
+canPeer SendStandard 6 "06"
+emulation RunFor "0.000002"
+canPeer SendStandard 7 "07"
+emulation RunFor "0.000002"
+canPeer SendStandard 8 "08"
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x4000A490
+fdcan1S GetRxFIFOOverwriteCount
+
+# Queue mode selects lowest CAN arbitration ID.  Three EFC messages fill the
+# fixed Tx event FIFO; a fourth valid transmission sets TEFL without writing.
+sysbus WriteDoubleWord 0x5000A418 0x301
+sysbus WriteDoubleWord 0x4000A418 0x303
+sysbus WriteDoubleWord 0x5000A4C0 0x01000000
+sysbus WriteDoubleWord 0x4000A418 0x300
+sysbus WriteDoubleWord 0x5000AE78 0x0C000000
+sysbus WriteDoubleWord 0x4000AE7C 0x11800000
+sysbus WriteDoubleWord 0x5000AEC0 0x04000000
+sysbus WriteDoubleWord 0x4000AEC4 0x22800000
+sysbus WriteDoubleWord 0x5000AF08 0x08000000
+sysbus WriteDoubleWord 0x4000AF0C 0x33800000
+sysbus WriteDoubleWord 0x5000A4CC 7
+fdcan1S GetActiveTxBuffer
+emulation RunFor "0.001"
+canPeer GetReceivedIdentifier 2
+canPeer GetReceivedIdentifier 3
+canPeer GetReceivedIdentifier 4
+sysbus ReadDoubleWord 0x4000A4E4
+sysbus WriteDoubleWord 0x5000A4CC 1
+emulation RunFor "0.001"
+canPeer GetReceivedIdentifier 5
+sysbus ReadDoubleWord 0x5000A4E4
+fdcan1S GetInternalArbitrationCount
+
+# Security/privilege frontends and reset/gate are physical, shared behavior.
+sysbus WriteDoubleWord 0x5000AFFC 0xCAFEBABE
+fdcanRamS Reset
+sysbus ReadDoubleWord 0x4000AFFC
+fdcan1S OnGPIO 2 true
+sysbus ReadDoubleWord 0x4000A400
+sysbus ReadDoubleWord 0x5000A400
+fdcan1S GetSecurityViolationCount
+fdcan1S OnGPIO 2 false
+fdcan1S OnGPIO 3 true
+sysbus ReadDoubleWord 0x10002000
+fdcan1S GetPrivilegeViolationCount
+fdcan1S OnGPIO 3 false
+fdcan1S OnGPIO 0 false
+sysbus ReadDoubleWord 0x4000A400
+fdcan1S GetClockGatedAccessCount
+fdcan1S OnGPIO 0 true
+fdcan1S OnGPIO 1 true
+fdcan1S OnGPIO 1 false
+sysbus ReadDoubleWord 0x5000A418
+sysbus ReadDoubleWord 0x4000AFFC
+fdcanRamS ResetPreservesContents
+
+# Explicit public-information boundary refusals.
+fdcan1S RejectElectricalLayerRequest
+fdcan1S RejectOscillatorToleranceRequest
+fdcan1S RejectMultiNodeBitArbitrationRequest
+fdcan1S RejectBoschPrivateRtlRequest
+fdcan1S GetElectricalLayerRejectCount
+fdcan1S GetOscillatorToleranceRejectCount
+fdcan1S GetMultiNodeBitArbitrationRejectCount
+fdcan1S GetBoschPrivateRtlRejectCount
+fdcan1S UsesRenodeCANBusInterface
+fdcan1S UsesVirtualKernelClock
+fdcan1S IsPublicDigitalFrameTimingCycleAccurate
+fdcan1S IsCycleAccurate
+fdcan1S GetMessageRAMLayout
+fdcan1S GetU575FdPayloadRule
+fdcan1S GetTimingBoundary

@@ -1,0 +1,91 @@
+:name: STM32U575 production watchdog integration regression
+:description: Verify default quiescence, RCC clocks/gates, LSI force and RCC_CSR reset causes on the full platform.
+
+mach create "stm32u575-watchdogs-platform-test"
+machine LoadPlatformDescription @simulator/renode/stm32u575rit6q.repl
+
+# RequestReset executes the board reset hook after resetting peripherals. The
+# production setup reloads firmware here; this no-image regression only needs
+# the architected secure vector-table selection.
+macro reset
+"""
+    sysbus.cpu VectorTableOffset 0x0C000000
+    cpu IsHalted true
+"""
+cpu IsHalted true
+
+# Software-start option-byte defaults must not reset an otherwise idle board.
+iwdgS Running
+wwdgS Running
+rcc WatchdogResetCauseLatchCount
+iwdgS CurrentCounter
+wwdgS CurrentCounter
+rcc GetPClock1Frequency
+wwdgS PclkFrequency
+rcc IndependentWatchdogLsiForcedOn
+sysbus ReadDoubleWord 0x46020CF0
+emulation RunFor "0.010000"
+rcc WatchdogResetCauseLatchCount
+iwdgS CurrentCounter
+wwdgS CurrentCounter
+
+# WWDG consumes the live APB1 gate and PCLK1, not a fixed construction clock.
+sysbus WriteDoubleWord 0x46020C9C 0x00000800
+emulation RunFor "0.001023"
+wwdgS CurrentCounter
+emulation RunFor "0.000001"
+wwdgS CurrentCounter
+sysbus WriteDoubleWord 0x46020C9C 0x00000000
+sysbus WriteDoubleWord 0x46020C20 0x00006040
+rcc GetPClock1Frequency
+wwdgS PclkFrequency
+sysbus WriteDoubleWord 0x46020C20 0x00006000
+rcc GetPClock1Frequency
+wwdgS PclkFrequency
+
+# Starting IWDG raises the hardware LSI request. LSION remains software-owned,
+# while LSIRDY rises only after RCC's configured 100-us LSI temporization.
+sysbus WriteDoubleWord 0x50003000 0x00005555
+sysbus WriteDoubleWord 0x50003008 0x00000002
+sysbus WriteDoubleWord 0x40003000 0x0000CCCC
+iwdgS Running
+iwdgS LsiForceOn
+rcc IndependentWatchdogLsiForcedOn
+iwdgS CurrentCounter
+emulation RunFor "0.000099"
+sysbus ReadDoubleWord 0x46020CF0
+iwdgS CurrentCounter
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x46020CF0
+iwdgS CurrentCounter
+emulation RunFor "0.000125"
+iwdgS CurrentCounter
+emulation RunFor "0.000063"
+sysbus ReadDoubleWord 0x50003008
+sysbus ReadDoubleWord 0x4000300C
+
+# Reload to two and allow timeout. The watchdog synchronously latches
+# RCC_CSR.IWDGRSTF before the whole-machine reset is requested.
+sysbus WriteDoubleWord 0x40003000 0x0000AAAA
+emulation RunFor "0.000400"
+rcc WatchdogResetCauseLatchCount
+emulation RunFor "0.000100"
+rcc WatchdogResetCauseLatchCount
+rcc LastWatchdogResetCause
+sysbus ReadDoubleWord 0x46020CF4
+iwdgS Running
+iwdgS ResetRequest
+rcc IndependentWatchdogLsiForcedOn
+
+# RMVF clears all reset flags. Then an invalid enabled WWDG counter value
+# generates and preserves WWDGRSTF through the second system reset.
+sysbus WriteDoubleWord 0x46020CF4 0x00800000
+sysbus ReadDoubleWord 0x46020CF4
+sysbus WriteDoubleWord 0x46020C9C 0x00000800
+sysbus WriteDoubleWord 0x40002C00 0x000000BF
+emulation RunFor "0.000001"
+rcc WatchdogResetCauseLatchCount
+rcc LastWatchdogResetCause
+sysbus ReadDoubleWord 0x46020CF4
+wwdgS Running
+wwdgS ResetRequest

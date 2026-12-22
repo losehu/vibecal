@@ -1,0 +1,46 @@
+:name: STMCAL STM32U575RIT6Q setup
+:description: Load STMCAL firmware images on the STM32U575 Renode platform without starting emulation.
+
+using sysbus
+
+$bootloader?=@build/bootloader/stmcal_bootloader.bin
+$fx991?=@build/app/stmcal_app.bin
+$micropython?=@build/micropython/firmware.bin
+
+mach create "stmcal-u575"
+machine LoadPlatformDescription @simulator/renode/stm32u575rit6q.repl
+i @simulator/renode/generated/stm32u575_svd_resets.resc
+
+# RCC now synchronizes Renode's nominal CPU instruction-rate time domain to the
+# live HCLK: 4 MIPS at reset and 160 MIPS only after the firmware's PLL/SYSCLK
+# switch completes. This prevents startup HAL timeouts from being evaluated at
+# the final clock. It is still not a one-instruction-per-cycle claim: pipeline,
+# Flash/cache stalls and bus arbitration remain outside this scheduling rate.
+
+# STM32U575's fixed hardware IDAU map (RM0456 table 3 / AN5347 table 2).
+# Renode's explicit IDAU regions use nsc=false for Non-secure and nsc=true
+# for Non-secure Callable.  The SAU then selects the more secure attribution.
+# These are attribution regions, not exemptions from security checking.
+cpu SetIDAURegion 0 0x00000000 0x07FFFFFF true false
+cpu SetIDAURegion 1 0x08000000 0x0BFFFFFF true false
+cpu SetIDAURegion 2 0x0C000000 0x0FFFFFFF true true
+cpu SetIDAURegion 3 0x10000000 0x1FFFFFFF true false
+cpu SetIDAURegion 4 0x20000000 0x2FFFFFFF true false
+cpu SetIDAURegion 5 0x30000000 0x3FFFFFFF true true
+cpu SetIDAURegion 6 0x40000000 0x4FFFFFFF true false
+cpu SetIDAURegion 7 0x50000000 0x5FFFFFFF true true
+cpu SetIDAURegion 8 0x60000000 0xDFFFFFFF true false
+
+macro reset
+"""
+    sysbus LoadBinary $bootloader 0x08000000
+    sysbus LoadBinary $fx991 0x08020000
+    sysbus LoadBinary $micropython 0x08110000
+    runMacro $resetSvdWindows
+    stmcalUi ReleaseAllKeys
+    stmcalUi ClearLcdDirty
+    stmcalUi MarkPoweredOn
+    sysbus.cpu VectorTableOffset 0x0C000000
+"""
+
+runMacro $reset

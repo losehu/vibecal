@@ -1,0 +1,26 @@
+// Standalone STM32U575 RCC/PWR virtual-time regression platform.
+// The same instances are registered at secure and non-secure aliases.
+
+pwr: STMCAL.STM32U5_PWRStateMachine @ {
+        sysbus 0x46020800;
+        sysbus 0x56020800
+    }
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ClockInterfaces.cs
+        include @../peripherals/STMCAL_STM32U5ResetFabric.cs
+        include @../peripherals/STMCAL_STM32U5ClockPower.cs
+
+// Proves that a named RCC reset output can propagate to an ordinary Renode
+// peripheral which has Reset(), but no reset GPIO input of its own.
+resetProbe: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x100
+
+adcResetReceiver: STMCAL.STM32U5_PeripheralResetReceiver @ sysbus 0x20000100
+    target: resetProbe
+
+rcc: STMCAL.STM32U5_RCCClockStateMachine @ {
+        sysbus 0x46020C00;
+        sysbus 0x56020C00
+    }
+    pwr: pwr
+    ADC12Reset -> adcResetReceiver@0

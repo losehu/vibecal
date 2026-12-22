@@ -1,0 +1,226 @@
+:name: STM32U575 SYSCFG exact-part behavioral regression
+:description: Verify U575-only register/reset map, aliases, security, privilege, locks, FPU and break signals, virtual-HCLK compensation, reset retention and architectural ownership boundaries.
+
+mach create "stm32u575-syscfg-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_syscfg_test.repl
+
+# Exact-part topology, production wiring and explicit ownership boundaries.
+syscfgS Size
+syscfgS ExpectedNonSecureBase
+syscfgS ExpectedSecureBase
+syscfgS FpuIrqNumber
+syscfgS RccResetOffset
+syscfgS RccResetMask
+syscfgS RccEnableOffset
+syscfgS RccEnableMask
+syscfgS RccSleepEnableOffset
+syscfgS RccSleepEnableMask
+syscfgS FpuExceptionFirstInput
+syscfgS CoreLockupInput
+syscfgS SramEccInput
+syscfgS PvdInput
+syscfgS FlashEccInput
+syscfgS GpioBPin6SecureInput
+syscfgS Adc12SecureInput
+syscfgS Adc4SecureInput
+syscfgS ClockEnableInput
+syscfgS ResetInput
+syscfgS HsiReadyInput
+syscfgS MemoryEraseCompleteInput
+syscfgS IcacheEraseCompleteInput
+syscfgS HasBootAliasMapping
+syscfgS BootVectorAddress
+syscfgS ExtiNonSecureBase
+syscfgS ExtiSecureBase
+syscfgS HasMemrmpRegister
+syscfgS HasExticrRegisters
+syscfgS HasOtgHsPhyRegisters
+syscfgS BootRemapOwner
+syscfgS ExticrOwner
+syscfgS UsesVirtualTime
+syscfgS IsCycleAccurate
+syscfgS TimingIsPartial
+syscfgS TimingBoundary
+syscfgS AnalogBoundary
+syscfgS UnsupportedBoundary
+hclkProvider RegistrationCount
+
+# U575 RM0456 reset image.  0x74/0x7C are absent on this exact part.
+sysbus ReadDoubleWord 0x56000400
+sysbus ReadDoubleWord 0x46000404
+sysbus ReadDoubleWord 0x56000408
+sysbus ReadDoubleWord 0x4600040C
+sysbus ReadDoubleWord 0x56000410
+sysbus ReadDoubleWord 0x46000414
+sysbus ReadDoubleWord 0x56000418
+sysbus ReadDoubleWord 0x4600041C
+sysbus ReadDoubleWord 0x56000420
+sysbus ReadDoubleWord 0x46000424
+sysbus ReadDoubleWord 0x5600042C
+sysbus ReadDoubleWord 0x56000474
+sysbus WriteDoubleWord 0x5600047C 0xFFFFFFFF
+
+# TZEN=0 makes SECCFGR/CSLCKR/RSSCMDR RAZ/WI, not ordinary storage.
+sysbus WriteDoubleWord 0x10002000 0xB
+sysbus WriteDoubleWord 0x10002010 0x7
+sysbus WriteDoubleWord 0x1000202C 0x1234
+sysbus ReadDoubleWord 0x10002000
+sysbus ReadDoubleWord 0x10002010
+sysbus ReadDoubleWord 0x1000202C
+
+# Secure configuration is shared.  Its read is unrestricted, but protected
+# register reads/writes through NS aliases are RAZ/WI and generate events.
+sysbus WriteDoubleWord 0x56000400 0xB
+sysbus ReadDoubleWord 0x46000400
+sysbus ReadDoubleWord 0x46000408
+sysbus WriteDoubleWord 0x46000414 0xF
+sysbus ReadDoubleWord 0x56000414
+sysbus ReadDoubleWord 0x4600041C
+sysbus WriteDoubleWord 0x46000424 0x1234
+sysbus ReadDoubleWord 0x56000424
+syscfgS SecurityViolationCount
+
+# FPUSEC alone is privileged.  An unprivileged secure write may still update
+# SYSCFGSEC/CLASSBSEC while leaving FPUSEC unchanged.
+sysbus WriteDoubleWord 0x10001000 0x8
+sysbus ReadDoubleWord 0x56000400
+sysbus WriteDoubleWord 0x10001000 0x3
+sysbus ReadDoubleWord 0x56000400
+syscfgS PrivilegeViolationCount
+syscfgS Reset
+
+# CFGR1 has per-field security: PB6 follows GPIOB.SEC6 and analog controls
+# follow ADC12/ADC4 security.  Nonsecure accesses preserve/RAZ only those
+# fields while the remaining FMP bits still work.
+syscfgS OnGPIO 16 true
+syscfgS OnGPIO 20 true
+sysbus WriteDoubleWord 0x56000404 0x000F0300
+sysbus ReadDoubleWord 0x46000404
+sysbus WriteDoubleWord 0x46000404 0x00000000
+sysbus ReadDoubleWord 0x56000404
+syscfgS PB6FastModePlus
+syscfgS PB7FastModePlus
+syscfgS AnalogBoosterEnable
+syscfgS SecurityViolationCount
+syscfgS OnGPIO 16 false
+syscfgS OnGPIO 20 false
+sysbus ReadDoubleWord 0x46000404
+
+# CPU and Class-B lock bits are set-only through software and drive explicit
+# signals to the owning core/PWR/RAMCFG/timer blocks.
+sysbus WriteDoubleWord 0x4600040C 0x3
+sysbus WriteDoubleWord 0x4600040C 0x0
+sysbus WriteDoubleWord 0x56000410 0x7
+sysbus WriteDoubleWord 0x56000410 0x0
+sysbus WriteDoubleWord 0x56000414 0xF
+sysbus WriteDoubleWord 0x56000414 0x0
+sysbus ReadDoubleWord 0x5600040C
+sysbus ReadDoubleWord 0x46000410
+sysbus ReadDoubleWord 0x56000414
+syscfgS LockNonSecureVtor
+syscfgS LockNonSecureMpu
+syscfgS LockSecureVtorAircr
+syscfgS LockSecureMpu
+syscfgS LockSau
+syscfgS OnGPIO 6 true
+syscfgS OnGPIO 7 true
+syscfgS OnGPIO 8 true
+syscfgS OnGPIO 9 true
+syscfgS CoreLockupBreak
+syscfgS SramEccBreak
+syscfgS PvdBreak
+syscfgS FlashEccBreak
+
+# Privileged-only CPU registers are RAZ/WI on the diagnostic unprivileged
+# frontends.  No host CPU state is patched.
+sysbus ReadDoubleWord 0x10001008
+sysbus WriteDoubleWord 0x1000140C 0x3
+sysbus ReadDoubleWord 0x5600040C
+syscfgS PrivilegeViolationCount
+
+# FPU exception signals 0..5 are masked by FPUIMR and feed IRQ95.
+syscfgS Reset
+syscfgS OnGPIO 0 true
+syscfgS FpuIRQ
+syscfgS OnGPIO 0 false
+syscfgS OnGPIO 5 true
+syscfgS FpuIRQ
+sysbus WriteDoubleWord 0x56000408 0x3F
+syscfgS FpuIRQ
+syscfgS OnGPIO 5 false
+syscfgS FpuIRQ
+
+# Both U575 compensation cells become ready on the configured fourth virtual
+# HCLK edge; CCVR is read-only and receives explicit fixture PVT codes.
+syscfgS Reset
+sysbus WriteDoubleWord 0x5600041C 0x5
+sysbus ReadDoubleWord 0x4600041C
+emulation RunFor "0.000003"
+sysbus ReadDoubleWord 0x5600041C
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x4600041C
+sysbus ReadDoubleWord 0x56000420
+sysbus WriteDoubleWord 0x56000420 0xFFFFFFFF
+sysbus ReadDoubleWord 0x46000420
+syscfgS CompensationScheduleCount
+syscfgS CompensationCompletionCount
+syscfgS AnalogPvtApproximationCount
+
+# Typed HCLK changes the next operation boundary from 4 us to 8 us at 500 kHz.
+sysbus WriteDoubleWord 0x5600041C 0x0
+hclkProvider SetHClockFrequency 500000
+syscfgS HclkFrequency
+sysbus WriteDoubleWord 0x4600041C 0x5
+emulation RunFor "0.000007"
+sysbus ReadDoubleWord 0x5600041C
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x4600041C
+
+# HSI readiness is a real prerequisite.  APB clock gating hides registers but
+# does not consume host wall time or stop an already-enabled compensation cell.
+sysbus WriteDoubleWord 0x5600041C 0x0
+syscfgS OnGPIO 24 false
+sysbus WriteDoubleWord 0x5600041C 0x1
+emulation RunFor "0.000020"
+sysbus ReadDoubleWord 0x4600041C
+syscfgS OnGPIO 24 true
+emulation RunFor "0.000007"
+sysbus ReadDoubleWord 0x5600041C
+syscfgS SetClockEnabled false
+sysbus ReadDoubleWord 0x5600041C
+emulation RunFor "0.000001"
+syscfgS SetClockEnabled true
+sysbus ReadDoubleWord 0x4600041C
+syscfgS ClockGatedAccessCount
+
+# MESR W1C hardware status and system-reset retention; RSSCMDR also survives
+# system reset but is cleared by an explicit power-on reset.
+syscfgS OnGPIO 25 true
+syscfgS OnGPIO 26 true
+sysbus ReadDoubleWord 0x56000418
+sysbus WriteDoubleWord 0x46000418 0x00010000
+sysbus ReadDoubleWord 0x56000418
+sysbus WriteDoubleWord 0x5600042C 0x1234
+syscfgS Reset
+sysbus ReadDoubleWord 0x46000418
+sysbus ReadDoubleWord 0x5600042C
+syscfgS UnimplementedRssCommandCount
+syscfgS PowerOnReset
+sysbus ReadDoubleWord 0x56000418
+sysbus ReadDoubleWord 0x5600042C
+
+# Held RCC reset makes the APB window inaccessible and restores the peripheral
+# reset image on release.  Reserved/unsupported accesses remain explicit.
+sysbus WriteDoubleWord 0x56000404 0xFFFFFFFF
+syscfgS SetReset true
+sysbus ReadDoubleWord 0x56000408
+syscfgS SetReset false
+sysbus ReadDoubleWord 0x46000404
+sysbus ReadDoubleWord 0x56000408
+sysbus WriteDoubleWord 0x56000404 0xFFFFFFFF
+sysbus ReadDoubleWord 0x46000404
+sysbus ReadDoubleWord 0x56000474
+sysbus WriteDoubleWord 0x4600047C 0xFFFFFFFF
+syscfgS ReservedBitWriteCount
+syscfgS UnsupportedAccessCount
+syscfgS ResetAsserted

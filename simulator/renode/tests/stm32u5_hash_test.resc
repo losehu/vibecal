@@ -1,0 +1,353 @@
+:name: STM32U575 HASH behavioral-partial virtual-time regression
+:description: Verify normal MD5/SHA1/SHA224/SHA256, DATATYPE/NBLW, FIFO timing, S/NS aliases, IRQ and explicit unsupported-feature counters.
+
+mach create "stm32u575-hash-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_hash_test.repl
+
+# Reset map and fidelity contract.
+hash Size
+hash GetHClockFrequency
+sysbus ReadDoubleWord 0x420C0400
+sysbus ReadDoubleWord 0x520C0408
+sysbus ReadDoubleWord 0x420C0420
+sysbus ReadDoubleWord 0x520C0424
+sysbus ReadDoubleWord 0x420C04F8
+hash IRQ
+hash DMARequest
+hash SupportsNormalHash
+hash SupportsHmac
+hash SupportsDmaTransferProtocol
+hash SupportsContextSwap
+hash UsesVirtualTime
+hash IsCycleAccurate
+hash GetFidelityStatus
+hash GetProcessingTimingModel
+
+# SHA-1("abc"), including INIT's dynamic NBWE state, virtual-time BUSY and
+# the HRA0 alias. DATATYPE=10 maps the little-endian CPU word to byte stream.
+hash Reset
+sysbus WriteDoubleWord 0x520C0400 0x00000024
+sysbus ReadDoubleWord 0x420C0400
+sysbus ReadDoubleWord 0x520C0424
+sysbus WriteDoubleWord 0x420C0404 0x00636261
+sysbus ReadDoubleWord 0x520C0424
+sysbus WriteDoubleWord 0x520C0408 0x00000018
+sysbus WriteDoubleWord 0x420C0408 0x00000100
+sysbus ReadDoubleWord 0x520C0710
+sysbus ReadDoubleWord 0x420C0424
+hash GetScheduledHClockCycles
+emulation RunFor "0.000081999"
+sysbus ReadDoubleWord 0x520C0424
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x420C0424
+sysbus ReadDoubleWord 0x520C040C
+sysbus ReadDoubleWord 0x420C0710
+sysbus ReadDoubleWord 0x520C0714
+sysbus ReadDoubleWord 0x420C0718
+sysbus ReadDoubleWord 0x520C071C
+sysbus ReadDoubleWord 0x420C0720
+sysbus ReadDoubleWord 0x520C0724
+
+# MD5("abc"). Unused HR4..HR7 must read zero.
+hash Reset
+sysbus WriteDoubleWord 0x420C0400 0x000000A4
+sysbus WriteDoubleWord 0x520C0404 0x00636261
+sysbus WriteDoubleWord 0x420C0408 0x00000018
+sysbus WriteDoubleWord 0x520C0408 0x00000100
+hash GetScheduledHClockCycles
+emulation RunFor "0.000066"
+sysbus ReadDoubleWord 0x420C0710
+sysbus ReadDoubleWord 0x520C0714
+sysbus ReadDoubleWord 0x420C0718
+sysbus ReadDoubleWord 0x520C071C
+sysbus ReadDoubleWord 0x420C0720
+sysbus ReadDoubleWord 0x520C0724
+sysbus ReadDoubleWord 0x420C0728
+sysbus ReadDoubleWord 0x520C072C
+
+# SHA2-224("abc"). HR7 is unused.
+hash Reset
+sysbus WriteDoubleWord 0x520C0400 0x00040024
+sysbus WriteDoubleWord 0x420C0404 0x00636261
+sysbus WriteDoubleWord 0x520C0408 0x00000018
+sysbus WriteDoubleWord 0x420C0408 0x00000100
+hash GetScheduledHClockCycles
+emulation RunFor "0.000066"
+sysbus ReadDoubleWord 0x520C0710
+sysbus ReadDoubleWord 0x420C0714
+sysbus ReadDoubleWord 0x520C0718
+sysbus ReadDoubleWord 0x420C071C
+sysbus ReadDoubleWord 0x520C0720
+sysbus ReadDoubleWord 0x420C0724
+sysbus ReadDoubleWord 0x520C0728
+sysbus ReadDoubleWord 0x420C072C
+
+# SHA2-256("abc") across the security aliases.
+hash Reset
+sysbus WriteDoubleWord 0x520C0400 0x000400A4
+sysbus WriteDoubleWord 0x420C0404 0x00636261
+sysbus WriteDoubleWord 0x520C0408 0x00000018
+sysbus WriteDoubleWord 0x420C0408 0x00000100
+hash GetScheduledHClockCycles
+emulation RunFor "0.000065999"
+sysbus ReadDoubleWord 0x520C0424
+sysbus ReadDoubleWord 0x420C0710
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x520C0710
+sysbus ReadDoubleWord 0x420C0714
+sysbus ReadDoubleWord 0x520C0718
+sysbus ReadDoubleWord 0x420C071C
+sysbus ReadDoubleWord 0x520C0720
+sysbus ReadDoubleWord 0x420C0724
+sysbus ReadDoubleWord 0x520C0728
+sysbus ReadDoubleWord 0x420C072C
+
+# Every DATATYPE encoding, using the same bus word 0x01234567. The expected
+# SHA-256 streams are respectively 01234567, 45670123, 67452301, E6A2C480.
+hash Reset
+sysbus WriteDoubleWord 0x420C0400 0x00040084
+sysbus WriteDoubleWord 0x520C0404 0x01234567
+sysbus WriteDoubleWord 0x420C0408 0x00000000
+sysbus WriteDoubleWord 0x520C0408 0x00000100
+emulation RunFor "0.000066"
+sysbus ReadDoubleWord 0x420C0710
+sysbus ReadDoubleWord 0x520C0714
+sysbus ReadDoubleWord 0x420C0718
+sysbus ReadDoubleWord 0x520C071C
+sysbus ReadDoubleWord 0x420C0720
+sysbus ReadDoubleWord 0x520C0724
+sysbus ReadDoubleWord 0x420C0728
+sysbus ReadDoubleWord 0x520C072C
+
+hash Reset
+sysbus WriteDoubleWord 0x420C0400 0x00040094
+sysbus WriteDoubleWord 0x520C0404 0x01234567
+sysbus WriteDoubleWord 0x420C0408 0x00000000
+sysbus WriteDoubleWord 0x520C0408 0x00000100
+emulation RunFor "0.000066"
+sysbus ReadDoubleWord 0x420C0710
+sysbus ReadDoubleWord 0x520C0714
+sysbus ReadDoubleWord 0x420C0718
+sysbus ReadDoubleWord 0x520C071C
+sysbus ReadDoubleWord 0x420C0720
+sysbus ReadDoubleWord 0x520C0724
+sysbus ReadDoubleWord 0x420C0728
+sysbus ReadDoubleWord 0x520C072C
+
+hash Reset
+sysbus WriteDoubleWord 0x420C0400 0x000400A4
+sysbus WriteDoubleWord 0x520C0404 0x01234567
+sysbus WriteDoubleWord 0x420C0408 0x00000000
+sysbus WriteDoubleWord 0x520C0408 0x00000100
+emulation RunFor "0.000066"
+sysbus ReadDoubleWord 0x420C0710
+sysbus ReadDoubleWord 0x520C0714
+sysbus ReadDoubleWord 0x420C0718
+sysbus ReadDoubleWord 0x520C071C
+sysbus ReadDoubleWord 0x420C0720
+sysbus ReadDoubleWord 0x520C0724
+sysbus ReadDoubleWord 0x420C0728
+sysbus ReadDoubleWord 0x520C072C
+
+hash Reset
+sysbus WriteDoubleWord 0x420C0400 0x000400B4
+sysbus WriteDoubleWord 0x520C0404 0x01234567
+sysbus WriteDoubleWord 0x420C0408 0x00000000
+sysbus WriteDoubleWord 0x520C0408 0x00000100
+emulation RunFor "0.000066"
+sysbus ReadDoubleWord 0x420C0710
+sysbus ReadDoubleWord 0x520C0714
+sysbus ReadDoubleWord 0x420C0718
+sysbus ReadDoubleWord 0x520C071C
+sysbus ReadDoubleWord 0x420C0720
+sysbus ReadDoubleWord 0x520C0724
+sysbus ReadDoubleWord 0x420C0728
+sysbus ReadDoubleWord 0x520C072C
+
+# Bit-granular NBLW: SHA-256 of the five-bit string 10101. This proves the
+# model performs padding at the requested bit length rather than truncating to
+# bytes or returning a precomputed firmware value.
+hash Reset
+sysbus WriteDoubleWord 0x520C0400 0x00040084
+sysbus WriteDoubleWord 0x420C0404 0xA8000000
+sysbus WriteDoubleWord 0x520C0408 0x00000005
+sysbus WriteDoubleWord 0x420C0408 0x00000100
+emulation RunFor "0.000066"
+sysbus ReadDoubleWord 0x520C0710
+sysbus ReadDoubleWord 0x420C0714
+sysbus ReadDoubleWord 0x520C0718
+sysbus ReadDoubleWord 0x420C071C
+sysbus ReadDoubleWord 0x520C0720
+sysbus ReadDoubleWord 0x420C0724
+sysbus ReadDoubleWord 0x520C0728
+sysbus ReadDoubleWord 0x420C072C
+hash GetNonByteMessageCount
+
+# Empty SHA-256 and a 56-byte message exercise one- and two-block automatic
+# padding. The latter remains BUSY through cycle 131 and completes on 132.
+hash Reset
+sysbus WriteDoubleWord 0x420C0400 0x00040084
+sysbus WriteDoubleWord 0x520C0408 0x00000100
+hash GetScheduledHClockCycles
+emulation RunFor "0.000066"
+sysbus ReadDoubleWord 0x420C0710
+sysbus ReadDoubleWord 0x520C0714
+sysbus ReadDoubleWord 0x420C0718
+sysbus ReadDoubleWord 0x520C071C
+sysbus ReadDoubleWord 0x420C0720
+sysbus ReadDoubleWord 0x520C0724
+sysbus ReadDoubleWord 0x420C0728
+sysbus ReadDoubleWord 0x520C072C
+
+hash Reset
+sysbus WriteDoubleWord 0x520C0400 0x000400A4
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0408 0x00000000
+sysbus WriteDoubleWord 0x520C0408 0x00000100
+hash GetScheduledHClockCycles
+emulation RunFor "0.000131999"
+sysbus ReadDoubleWord 0x420C0424
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x520C0710
+sysbus ReadDoubleWord 0x420C0714
+sysbus ReadDoubleWord 0x520C0718
+sysbus ReadDoubleWord 0x420C071C
+sysbus ReadDoubleWord 0x520C0720
+sysbus ReadDoubleWord 0x420C0724
+sysbus ReadDoubleWord 0x520C0728
+sysbus ReadDoubleWord 0x420C072C
+
+# The seventeenth CPU word starts an intermediate block. SR.NBWP becomes one,
+# the operation takes 66 virtual HCLKs, then DCAL processes the remaining word.
+hash Reset
+sysbus WriteDoubleWord 0x420C0400 0x000400A4
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+sysbus WriteDoubleWord 0x520C0404 0x61616161
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+hash GetPendingWordCount
+sysbus ReadDoubleWord 0x520C0400
+sysbus ReadDoubleWord 0x420C0424
+hash GetScheduledHClockCycles
+emulation RunFor "0.000065999"
+sysbus ReadDoubleWord 0x520C0424
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x420C0424
+hash GetCompletedIntermediateBlockCount
+sysbus WriteDoubleWord 0x520C0408 0x00000000
+sysbus WriteDoubleWord 0x420C0408 0x00000100
+hash GetScheduledHClockCycles
+emulation RunFor "0.000066"
+sysbus ReadDoubleWord 0x520C0710
+sysbus ReadDoubleWord 0x420C0714
+sysbus ReadDoubleWord 0x520C0718
+sysbus ReadDoubleWord 0x420C071C
+sysbus ReadDoubleWord 0x520C0720
+sysbus ReadDoubleWord 0x420C0724
+sysbus ReadDoubleWord 0x520C0728
+sysbus ReadDoubleWord 0x420C072C
+hash GetCompletedDigestCount
+hash GetBusyWriteStallApproximationCount
+
+# DINIS/DCIS masks drive the single IRQ level; SR flags are rc_w0.
+hash Reset
+sysbus WriteDoubleWord 0x420C0400 0x000400A4
+sysbus WriteDoubleWord 0x520C0420 0x00000001
+hash IRQ
+sysbus WriteDoubleWord 0x420C0404 0x61616161
+hash IRQ
+sysbus WriteDoubleWord 0x520C0408 0x00000000
+sysbus WriteDoubleWord 0x420C0420 0x00000003
+sysbus WriteDoubleWord 0x520C0408 0x00000100
+hash IRQ
+emulation RunFor "0.000066"
+hash IRQ
+sysbus WriteDoubleWord 0x420C0420 0x00000002
+hash IRQ
+sysbus WriteDoubleWord 0x520C0424 0x00000001
+hash IRQ
+sysbus ReadDoubleWord 0x420C0424
+
+# Clock gating freezes virtual processing and suppresses the bus. Reads do not
+# advance the timer; completion occurs only after the remaining 66 HCLKs run.
+hash Reset
+sysbus WriteDoubleWord 0x520C0400 0x000400A4
+sysbus WriteDoubleWord 0x420C0404 0x00636261
+sysbus WriteDoubleWord 0x520C0408 0x00000018
+sysbus WriteDoubleWord 0x420C0408 0x00000100
+hash SetClockEnabled false
+hash GetClockEnabled
+sysbus ReadDoubleWord 0x520C0424
+emulation RunFor "0.000100"
+sysbus ReadDoubleWord 0x420C0710
+hash GetClockGatedAccessCount
+hash SetClockEnabled true
+hash GetClockEnabled
+emulation RunFor "0.000065999"
+sysbus ReadDoubleWord 0x520C0424
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x420C0710
+
+# Unsupported features are machine-readable and never masquerade as success.
+hash Reset
+sysbus WriteDoubleWord 0x420C0400 0x000400E4
+sysbus WriteDoubleWord 0x520C0404 0x00636261
+sysbus WriteDoubleWord 0x420C0408 0x00000018
+sysbus WriteDoubleWord 0x520C0408 0x00000100
+sysbus ReadDoubleWord 0x420C0424
+sysbus ReadDoubleWord 0x520C0710
+hash GetHmacUnsupportedUseCount
+
+hash Reset
+sysbus WriteDoubleWord 0x520C0400 0x00000008
+hash DMARequest
+sysbus ReadDoubleWord 0x420C0424
+hash GetDmaUnsupportedUseCount
+sysbus WriteDoubleWord 0x420C0400 0x00000000
+hash DMARequest
+
+hash Reset
+sysbus ReadDoubleWord 0x420C04F8
+sysbus WriteDoubleWord 0x520C04FC 0xDEADBEEF
+sysbus ReadDoubleWord 0x420C04FC
+hash GetContextSwapUnsupportedUseCount
+
+# RCC-style reset is dominant over the bus and restores the true reset image.
+hash Reset
+sysbus WriteDoubleWord 0x520C0400 0x000400A4
+sysbus WriteDoubleWord 0x420C0404 0x00636261
+hash SetReset true
+hash GetResetAsserted
+sysbus ReadDoubleWord 0x520C0400
+hash SetReset false
+hash GetResetAsserted
+sysbus ReadDoubleWord 0x420C0400
+sysbus ReadDoubleWord 0x520C0424
+
+quit

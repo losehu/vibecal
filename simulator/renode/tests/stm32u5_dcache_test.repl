@@ -1,0 +1,73 @@
+// Standalone STM32U575 DCACHE1. Register aliases share one physical cache;
+// cacheable apertures forward every miss/writeback to a real SystemBus slave.
+
+backing: STMCAL.Tests.STM32U5_DCACHEFaultingMemory @ sysbus 0x20010000
+    size: 0x4000
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ClockInterfaces.cs
+        include @STMCAL_STM32U5DCACHEFaultingMemory.cs
+
+hclkProvider: STMCAL.Tests.STM32U5_DCACHEHClockTestProvider @ sysbus 0x20000000
+    hclkFrequency: 1000000
+
+gtzcIrq: STMCAL.STM32U5_GTZC_TZIC @ sysbus 0x50032800
+    instance: 1
+    secureAlias: true
+    preinit:
+        include @../peripherals/STMCAL_STM32U5GTZCController.cs
+
+tzscS: STMCAL.STM32U5_GTZC_TZSC @ sysbus 0x50032400
+    instance: 1
+    secureAlias: true
+    interruptController: gtzcIrq
+
+tzscNS: STMCAL.STM32U5_GTZC_TZSC @ sysbus 0x40032400
+    instance: 1
+    secureAlias: false
+    sharedController: tzscS
+
+dcacheS: STMCAL.STM32U5_DCACHE @ sysbus 0x50031400
+    clockEnabled: true
+    clockProvider: hclkProvider
+    secureAlias: true
+    privilegedAccess: true
+    accessController: tzscS
+    violationController: gtzcIrq
+    preinit:
+        include @../peripherals/STMCAL_STM32U5DCACHE.cs
+
+dcacheNS: STMCAL.STM32U5_DCACHE @ sysbus 0x40031400
+    secureAlias: false
+    privilegedAccess: true
+    sharedDcache: dcacheS
+
+// Test-only unprivileged frontend. Real CPU transactions use live Cortex-M33
+// context; this frontend supplies monitor/debug fallback attribution.
+dcacheUnprivileged: STMCAL.STM32U5_DCACHE @ sysbus 0x50031800
+    secureAlias: true
+    privilegedAccess: false
+    sharedDcache: dcacheS
+
+writeBackPort: STMCAL.STM32U5_DCACHEPort @ sysbus 0x60010000
+    dcache: dcacheS
+    cachedAddressBase: 0x60010000
+    backingAddressBase: 0x20010000
+    size: 0x2000
+    cacheable: true
+    writeBack: true
+
+writeThroughPort: STMCAL.STM32U5_DCACHEPort @ sysbus 0x60012000
+    dcache: dcacheS
+    cachedAddressBase: 0x60012000
+    backingAddressBase: 0x20012000
+    size: 0x1000
+    cacheable: true
+    writeBack: false
+
+nonCacheablePort: STMCAL.STM32U5_DCACHEPort @ sysbus 0x60013000
+    dcache: dcacheS
+    cachedAddressBase: 0x60013000
+    backingAddressBase: 0x20013000
+    size: 0x1000
+    cacheable: false
+    writeBack: false

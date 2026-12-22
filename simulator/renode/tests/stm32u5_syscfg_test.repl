@@ -1,0 +1,50 @@
+// Standalone STM32U575 SYSCFG fixture.  There is no CPU and no firmware
+// state hook.  S/NS and privileged/unprivileged frontends share one physical
+// block; compensation progress comes solely from Renode virtual HCLK.
+
+hclkProvider: STMCAL.Tests.STM32U5_HClockTestProvider @ sysbus 0x10000000
+    hclkFrequency: 1000000
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ClockInterfaces.cs
+        include @STMCAL_STM32U5SYSCFGTestProvider.cs
+        include @../peripherals/STMCAL_STM32U5SYSCFG.cs
+
+syscfgS: STMCAL.STM32U5_SYSCFG @ sysbus 0x56000400
+    secureAlias: true
+    privilegedAccess: true
+    trustZoneEnabled: true
+    hclkFrequency: 1000000
+    clockEnabled: true
+    hsiReady: true
+    compensationReadyHclkCycles: 4
+    compensationValue1: 0x78
+    compensationValue2: 0x78
+    bootVectorAddress: 0x0C000000
+    clockProvider: hclkProvider
+
+syscfgNS: STMCAL.STM32U5_SYSCFG @ sysbus 0x46000400
+    secureAlias: false
+    privilegedAccess: true
+    sharedSyscfg: syscfgS
+
+// Diagnostic-only frontends outside the STM32 address map exercise the APB
+// privilege attribute without changing the production aliases above.
+syscfgSUnpriv: STMCAL.STM32U5_SYSCFG @ sysbus 0x10001000
+    secureAlias: true
+    privilegedAccess: false
+    sharedSyscfg: syscfgS
+
+syscfgNSUnpriv: STMCAL.STM32U5_SYSCFG @ sysbus 0x10001400
+    secureAlias: false
+    privilegedAccess: false
+    sharedSyscfg: syscfgS
+
+// A separate physical fixture proves TZEN=0 RAZ/WI rules.  It is diagnostic
+// only and does not overlap either production alias.
+syscfgNoTZ: STMCAL.STM32U5_SYSCFG @ sysbus 0x10002000
+    secureAlias: true
+    privilegedAccess: true
+    trustZoneEnabled: false
+    hclkFrequency: 1000000
+    clockEnabled: true
+    hsiReady: true

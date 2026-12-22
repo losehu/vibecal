@@ -1,0 +1,47 @@
+// Standalone STM32U575 LPDMA1 platform.
+//
+// HCLK is 1 MHz.  RM0456's public minimum for one direct single (one AHB
+// read followed immediately by one AHB write) is therefore represented by a
+// 2-us virtual-time boundary.  The two aliases below share one physical DMA.
+
+sram4: Memory.MappedMemory @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x28000000; size: 0x4000 };
+        sysbus new Bus.BusRangeRegistration { address: 0x38000000; size: 0x4000 }
+    }
+    size: 0x4000
+
+// A real mapped peripheral-space target is needed to prove that LPDMA uses
+// SystemBus rather than a firmware-memory hook.  LPGPIO1's exact U575 address
+// is used, but the fixture intentionally supplies only passive storage.
+peripheralScratch: Memory.MappedMemory @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x46020000; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x56020000; size: 0x400 }
+    }
+    size: 0x400
+
+// This mapped region is deliberately architecturally unreachable by LPDMA1.
+// It proves that "mapped in Renode" is not treated as "reachable by silicon".
+mainSramProbe: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x1000
+
+lpdma1S: STMCAL.STM32U5_LPDMA1 @ sysbus 0x56025000
+    secureAlias: true
+    privilegedAccess: true
+    hclkFrequency: 1000000
+    clockEnabled: true
+    trustZoneEnabled: true
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ClockInterfaces.cs
+        include @../peripherals/STMCAL_STM32U5LPDMA.cs
+
+lpdma1NS: STMCAL.STM32U5_LPDMA1 @ sysbus 0x46025000
+    secureAlias: false
+    privilegedAccess: true
+    sharedDma: lpdma1S
+
+// Diagnostic-only frontend used to exercise PRIVCFGR access filtering.  It
+// is outside the STM32 address map and is never used as a DMA data endpoint.
+lpdma1UnprivilegedNS: STMCAL.STM32U5_LPDMA1 @ sysbus 0x10000000
+    secureAlias: false
+    privilegedAccess: false
+    sharedDma: lpdma1S

@@ -1,0 +1,340 @@
+:name: STM32U575 IWDG/WWDG public-boundary regression
+:description: Exercise shared aliases, protection, EWI/reset boundaries, RCC gate and system reset without a CPU.
+
+mach create "stm32u575-watchdogs-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_watchdogs_test.repl
+iwdgS TimingBoundary
+wwdgS RccResetBoundary
+wwdgS TimingBoundary
+
+# ---------------------------------------------------------------------------
+# IWDG reset map, shared S/NS state, write protection and CDC update latency.
+# At 1 MHz LSI, the deterministic RM0456 maximum update delay is exactly 6 us.
+# ---------------------------------------------------------------------------
+iwdgS Reset
+iwdgS Size
+iwdgS LsiFrequency
+iwdgS RccResetCauseMask
+iwdgS LastResetCause
+iwdgS PendingRccResetCause
+iwdgS LsiForcedOn
+iwdgS LsiForceRequestCount
+iwdgS LsiForceOn
+iwdgS ResetCause
+sysbus ReadDoubleWord 0x40003000
+sysbus ReadDoubleWord 0x50003004
+sysbus ReadDoubleWord 0x40003008
+sysbus ReadDoubleWord 0x5000300C
+sysbus ReadDoubleWord 0x40003010
+sysbus ReadDoubleWord 0x50003014
+
+sysbus WriteDoubleWord 0x40003004 0x00000001
+sysbus ReadDoubleWord 0x50003004
+iwdgS WriteProtectionViolationCount
+sysbus WriteWord 0x50003000 0x5555
+sysbus WriteDoubleWord 0x40003004 0x00000001
+sysbus WriteDoubleWord 0x50003004 0x00000002
+sysbus WriteDoubleWord 0x40003008 0x00000007
+sysbus ReadDoubleWord 0x5000300C
+sysbus ReadDoubleWord 0x40003004
+sysbus ReadDoubleWord 0x50003008
+emulation RunFor "0.000005"
+sysbus ReadDoubleWord 0x4000300C
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x5000300C
+sysbus ReadDoubleWord 0x40003004
+sysbus ReadDoubleWord 0x50003008
+iwdgS ActivePrescalerDivider
+iwdgS BusyUpdateViolationCount
+iwdgS LsiPvtApproximationCount
+iwdgS SynchronizationBoundChoiceCount
+sysbus ReadDoubleWord 0x40003000
+sysbus WriteDoubleWord 0x40003000 0x00000000
+sysbus WriteDoubleWord 0x50003008 0x00000009
+sysbus ReadDoubleWord 0x40003008
+iwdgS WriteProtectionViolationCount
+
+# ---------------------------------------------------------------------------
+# IWDG EWI at IWDCNT=EWIT-1, APB-qualified IRQ, kernel wake-up, acknowledge
+# refresh, late timeout and system reset input. Reads do not advance time.
+# ---------------------------------------------------------------------------
+iwdgS Reset
+sysbus WriteDoubleWord 0x50003000 0x00005555
+sysbus WriteDoubleWord 0x40003004 0x00000000
+sysbus WriteDoubleWord 0x40003008 0x00000005
+sysbus WriteDoubleWord 0x50003014 0x00008003
+sysbus ReadDoubleWord 0x4000300C
+emulation RunFor "0.000005"
+sysbus ReadDoubleWord 0x5000300C
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x4000300C
+sysbus ReadDoubleWord 0x50003004
+sysbus ReadDoubleWord 0x40003008
+sysbus ReadDoubleWord 0x50003014
+iwdgS CurrentCounter
+
+sysbus WriteDoubleWord 0x40003000 0x0000CCCC
+iwdgS CurrentCounter
+iwdgS LsiForceOn
+iwdgS LsiForcedOn
+iwdgS LsiForceRequestCount
+sysbus WriteDoubleWord 0x50003000 0x0000AAAA
+emulation RunFor "0.000005"
+iwdgS CurrentCounter
+iwdgS ResetRequest
+emulation RunFor "0.000001"
+iwdgS CurrentCounter
+emulation RunFor "0.000011"
+iwdgS CurrentCounter
+sysbus ReadDoubleWord 0x4000300C
+emulation RunFor "0.000001"
+iwdgS CurrentCounter
+iwdgS CurrentCounter
+sysbus ReadDoubleWord 0x5000300C
+iwdgS IRQ
+iwdgS Wakeup
+iwdgS EffectiveStopWakeup
+iwdgS Es0499StopWakeupSuppressionCount
+iwdgS OnGPIO 1 false
+iwdgS IRQ
+iwdgS Wakeup
+iwdgS OnGPIO 1 true
+iwdgS IRQ
+
+sysbus WriteDoubleWord 0x40003014 0x0000C003
+sysbus ReadDoubleWord 0x5000300C
+iwdgS IRQ
+iwdgS Wakeup
+emulation RunFor "0.000005"
+iwdgS CurrentCounter
+emulation RunFor "0.000001"
+iwdgS CurrentCounter
+emulation RunFor "0.000019"
+iwdgS CurrentCounter
+iwdgS ResetRequest
+iwdgS ResetCause
+emulation RunFor "0.000001"
+iwdgS ResetRequest
+iwdgS ResetCause
+iwdgS RccResetCauseMask
+iwdgS LastResetCause
+iwdgS PendingRccResetCause
+iwdgS ResetEventCount
+iwdgS TimeoutResetCount
+iwdgS WindowResetCount
+iwdgS OnGPIO 0 true
+sysbus ReadDoubleWord 0x40003008
+iwdgS CurrentCounter
+iwdgS ResetRequest
+iwdgS ResetCause
+iwdgS LastResetCause
+sysbus WriteDoubleWord 0x50003000 0x0000CCCC
+iwdgS CurrentCounter
+iwdgS OnGPIO 0 false
+
+# IWDG early-window refresh violation: reset one prescaled tick after the
+# invalid command. WINR write itself reloads RL after its CDC/auto-refresh.
+iwdgS Reset
+sysbus WriteDoubleWord 0x50003000 0x00005555
+sysbus WriteDoubleWord 0x50003008 0x00000007
+emulation RunFor "0.000006"
+sysbus WriteDoubleWord 0x40003010 0x00000003
+emulation RunFor "0.000010"
+iwdgS CurrentCounter
+sysbus WriteDoubleWord 0x50003000 0x0000CCCC
+iwdgS CurrentCounter
+sysbus WriteDoubleWord 0x40003000 0x0000AAAA
+emulation RunFor "0.000003"
+iwdgS ResetRequest
+emulation RunFor "0.000001"
+iwdgS ResetRequest
+iwdgS ResetCause
+iwdgS RccResetCauseMask
+iwdgS LastResetCause
+iwdgS PendingRccResetCause
+iwdgS WindowResetCount
+iwdgS TimeoutResetCount
+iwdgS LsiPvtApproximationCount
+
+# ES0499 2.18.2: asserting BDRST stops the LSI and therefore the IWDG. The
+# direct input is the exact-edge full-chip connection; deassertion restarts at
+# a documented full prescaler boundary because the internal phase is lost.
+iwdgS Reset
+sysbus WriteDoubleWord 0x40003000 0x0000CCCC
+iwdgS CurrentCounter
+iwdgS LsiForceOn
+iwdgS OnGPIO 2 true
+iwdgS LsiForceOn
+emulation RunFor "0.000020"
+iwdgS CurrentCounter
+iwdgS Es0499BackupResetClockStopCount
+iwdgS OnGPIO 2 false
+iwdgS LsiForceOn
+emulation RunFor "0.000003"
+iwdgS CurrentCounter
+emulation RunFor "0.000001"
+iwdgS CurrentCounter
+iwdgS Es0499BackupResetResynchronizationCount
+iwdgS SynchronizationBoundChoiceCount
+iwdgS LsiForceRequestCount
+
+# RCC polling compatibility also observes RCC_BDCR.BDRST at offset 0xF0.
+iwdgS Reset
+sysbus WriteDoubleWord 0x50003000 0x0000CCCC
+sysbus WriteDoubleWord 0x46020CF0 0x00010000
+sysbus ReadDoubleWord 0x4000300C
+emulation RunFor "0.000008"
+iwdgS CurrentCounter
+sysbus WriteDoubleWord 0x46020CF0 0x00000000
+sysbus ReadDoubleWord 0x5000300C
+emulation RunFor "0.000004"
+iwdgS CurrentCounter
+iwdgS Es0499BackupResetClockStopCount
+iwdgS Es0499BackupResetResynchronizationCount
+
+# ---------------------------------------------------------------------------
+# WWDG reset map and RCC APB1ENR1.WWDGEN. The U575 has no APB1RSTR1 WWDG bit;
+# input 1 is the real system-reset path that clears sticky WDGA/EWI.
+# ---------------------------------------------------------------------------
+wwdgS Reset
+wwdgS Size
+wwdgS RccPeripheralResetBitPresent
+wwdgS RccResetCauseMask
+wwdgS LastResetCause
+wwdgS PendingRccResetCause
+wwdgS ResetCause
+sysbus ReadDoubleWord 0x40002C00
+sysbus ReadDoubleWord 0x50002C04
+sysbus ReadDoubleWord 0x40002C08
+sysbus WriteDoubleWord 0x46020C9C 0x00000800
+sysbus ReadDoubleWord 0x50002C00
+emulation RunFor "0.000999"
+sysbus ReadDoubleWord 0x40002C00
+sysbus ReadDoubleWord 0x50002C00
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x40002C00
+sysbus ReadDoubleWord 0x50002C00
+
+# Exact GPIO gate edge, including preservation of the half-consumed 4096-PCLK
+# prescaler period across the disabled interval.
+emulation RunFor "0.000500"
+wwdgS OnGPIO 0 false
+emulation RunFor "0.010000"
+sysbus ReadDoubleWord 0x40002C00
+wwdgS OnGPIO 0 true
+emulation RunFor "0.000499"
+sysbus ReadDoubleWord 0x50002C00
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x40002C00
+
+# RCC polling compatibility path. The direct GPIO input remains the exact-edge
+# path used by a full-chip platform.
+sysbus WriteDoubleWord 0x46020C9C 0x00000000
+sysbus ReadDoubleWord 0x50002C00
+emulation RunFor "0.002000"
+sysbus ReadDoubleWord 0x40002C00
+sysbus WriteDoubleWord 0x46020C9C 0x00000800
+sysbus ReadDoubleWord 0x50002C00
+emulation RunFor "0.001000"
+sysbus ReadDoubleWord 0x40002C00
+wwdgS RccGateTransitionCount
+
+# Bit 11 is reserved in U575 APB1RSTR1 and must not invent a WWDG reset.
+sysbus WriteDoubleWord 0x46020C74 0x00000800
+sysbus ReadDoubleWord 0x50002C00
+wwdgS OnGPIO 1 true
+sysbus ReadDoubleWord 0x40002C00
+sysbus ReadDoubleWord 0x50002C04
+sysbus ReadDoubleWord 0x40002C08
+sysbus WriteDoubleWord 0x50002C00 0x000000FF
+sysbus ReadDoubleWord 0x40002C00
+wwdgS OnGPIO 1 false
+
+# ---------------------------------------------------------------------------
+# WWDG EWI is set at 0x40 and timeout reset occurs on 0x40 -> 0x3F.
+# SR.EWIF is rc_w0. Secure and non-secure views share all state.
+# ---------------------------------------------------------------------------
+wwdgS Reset
+sysbus WriteDoubleWord 0x50002C00 0x000000C1
+emulation RunFor "0.001000"
+sysbus ReadDoubleWord 0x40002C08
+wwdgS IRQ
+
+wwdgS Reset
+sysbus WriteWord 0x40002C04 0x027F
+sysbus ReadDoubleWord 0x50002C04
+sysbus WriteDoubleWord 0x50002C00 0x000000C2
+emulation RunFor "0.000999"
+sysbus ReadDoubleWord 0x40002C00
+wwdgS IRQ
+wwdgS ResetRequest
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x50002C00
+emulation RunFor "0.000999"
+sysbus ReadDoubleWord 0x40002C08
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x50002C00
+sysbus ReadDoubleWord 0x40002C08
+wwdgS IRQ
+sysbus WriteDoubleWord 0x50002C08 0x00000001
+sysbus ReadDoubleWord 0x40002C08
+wwdgS IRQ
+sysbus WriteDoubleWord 0x40002C08 0x00000000
+sysbus ReadDoubleWord 0x50002C08
+wwdgS IRQ
+emulation RunFor "0.000999"
+wwdgS ResetRequest
+wwdgS ResetCause
+emulation RunFor "0.000001"
+wwdgS ResetRequest
+wwdgS ResetCause
+wwdgS RccResetCauseMask
+wwdgS LastResetCause
+wwdgS PendingRccResetCause
+wwdgS ResetEventCount
+wwdgS TimeoutResetCount
+wwdgS WindowResetCount
+wwdgS InvalidCounterResetCount
+
+# Sticky EWI/WDGA, invalid T6 software reset and early-window reset.
+wwdgS Reset
+sysbus WriteDoubleWord 0x40002C04 0x00000200
+sysbus WriteDoubleWord 0x50002C04 0x00000000
+sysbus ReadDoubleWord 0x40002C04
+sysbus WriteDoubleWord 0x50002C00 0x000000FF
+sysbus WriteDoubleWord 0x40002C00 0x0000007F
+sysbus ReadDoubleWord 0x50002C00
+
+wwdgS Reset
+sysbus WriteDoubleWord 0x40002C00 0x000000BF
+wwdgS ResetRequest
+wwdgS ResetCause
+wwdgS LastResetCause
+wwdgS InvalidCounterResetCount
+wwdgS TimeoutResetCount
+
+wwdgS Reset
+sysbus WriteDoubleWord 0x50002C04 0x00000050
+sysbus WriteDoubleWord 0x50002C00 0x000000D0
+sysbus ReadDoubleWord 0x40002C00
+sysbus WriteDoubleWord 0x40002C00 0x000000E0
+sysbus ReadDoubleWord 0x50002C00
+sysbus WriteDoubleWord 0x50002C00 0x000000E0
+wwdgS ResetRequest
+wwdgS ResetCause
+wwdgS LastResetCause
+wwdgS WindowResetCount
+wwdgS InvalidCounterResetCount
+
+# WDGTB=1 divides the 1 ms base step by another two.
+wwdgS Reset
+emulation RunFor "0.000500"
+sysbus WriteDoubleWord 0x40002C04 0x0000087F
+wwdgS PrescalerDivider
+sysbus WriteDoubleWord 0x50002C00 0x000000C2
+emulation RunFor "0.001999"
+sysbus ReadDoubleWord 0x40002C00
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x50002C00
+wwdgS PrescalerPhaseApproximationCount
+wwdgS UnsupportedRegisterAccessCount

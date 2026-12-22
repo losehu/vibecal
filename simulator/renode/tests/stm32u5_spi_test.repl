@@ -1,0 +1,30 @@
+// Standalone STM32U575 SPI1/SPI2/SPI3 transaction-level regression platform.
+
+spi1: STMCAL.STM32U5_SPI @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40013000; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50013000; size: 0x400 }
+    }
+    spiNumber: 1
+    clockEnabled: true
+    preinit:
+        include @../peripherals/STMCAL_STM32U5SPI.cs
+
+spi1Slave: Mocks.DummySPISlave @ spi1
+
+spi2: STMCAL.STM32U5_SPI @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40003800; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50003800; size: 0x400 }
+    }
+    spiNumber: 2
+    clockEnabled: true
+
+spi2Slave: Mocks.DummySPISlave @ spi2
+
+spi3: STMCAL.STM32U5_SPI @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x46002000; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x56002000; size: 0x400 }
+    }
+    spiNumber: 3
+    clockEnabled: true
+
+spi3Slave: Mocks.DummySPISlave @ spi3

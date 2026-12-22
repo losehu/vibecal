@@ -1,0 +1,65 @@
+# macOS
+.DS_Store
+._*
+
+# Local editor and tool caches
+/.cache/
+**/.cache/
+/.vscode/
+/.mxproject
+/.venv/
+
+# STM32CubeIDE/Eclipse workspace state
+/.metadata/
+**/.settings/language.settings.xml
+
+# Build directories
+**/Debug/
+**/Release/
+**/build/
+**/cmake-build-*/
+simulator/renode/generated/
+
+# Arduino sketch copies / IDE / temp
+**/sketch_jun5a_copy_20260605141646/
+
+# STM32/GCC build outputs
+*.o
+*.a
+*.d
+*.su
+*.cyclo
+*.elf
+*.hex
+*.bin
+*.map
+*.list
+*.lst
+*.srec
+*.out
+# Casio ROM / skin image: copyrighted, supply your own
+fx991cnx_emulator/models/fx991cnx/interface.png
+
+# Generated STM32CubeIDE helper files
+**/Debug/makefile
+**/Debug/objects.list
+**/Debug/objects.mk
+**/Debug/sources.mk
+**/Debug/subdir.mk
+**/Release/makefile
+**/Release/objects.list
+**/Release/objects.mk
+**/Release/sources.mk
+**/Release/subdir.mk
+
+# Python scratch files
+__pycache__/
+*.py[cod]
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+*.swp
+*.swo
+*~

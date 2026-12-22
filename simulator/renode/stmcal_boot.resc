@@ -1,0 +1,7 @@
+:name: STMCAL STM32U575RIT6Q
+:description: Boot STMCAL bootloader, FX991 app, and MicroPython images on the STM32U575RIT6Q Renode platform.
+
+i @simulator/renode/stmcal_setup.resc
+
+showAnalyzer usart3
+start

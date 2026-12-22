@@ -1,0 +1,318 @@
+:name: STM32U575 DCACHE1 behavioral-partial SystemBus regression
+:description: Verify exact registers, shared S/NS state, real cache traffic, maintenance, counters, IRQ, GTZC protection, clock/reset and explicit fidelity gaps.
+
+mach create "stm32u575-dcache-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_dcache_test.repl
+
+# Reset release is a hardware full invalidate. The public RM gives no latency;
+# this model's explicit 128-HCLK tag-scan approximation completes at the edge.
+dcacheS Size
+dcacheS GetHClockFrequency
+sysbus ReadDoubleWord 0x50031400
+sysbus ReadDoubleWord 0x40031404
+dcacheS GetScheduledHClockCycles
+dcacheS IRQ
+dcacheS SupportsRealSystemBusDataPath
+dcacheS SupportsReadAllocate
+dcacheS SupportsWriteBackAllocate
+dcacheS SupportsWriteThroughNoAllocate
+dcacheS SupportsHitUnderMiss
+dcacheS UsesVirtualTime
+dcacheS IsCycleAccurate
+dcacheS IsAccessControlConnected
+dcacheS ModelsEs0499UnspecifiedCorruptValue
+dcacheS GetFidelityStatus
+dcacheS GetMaintenanceTimingModel
+emulation RunFor "0.000127"
+sysbus ReadDoubleWord 0x50031404
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x40031404
+
+# Exact masks/access and one physical register state behind both aliases.
+sysbus ReadDoubleWord 0x5003140C
+sysbus WriteDoubleWord 0x50031408 0xFFFFFFFF
+sysbus ReadDoubleWord 0x40031408
+dcacheS IRQ
+sysbus WriteDoubleWord 0x4003140C 0x00000002
+dcacheS IRQ
+sysbus WriteDoubleWord 0x50031404 0xFFFFFFFF
+sysbus ReadDoubleWord 0x40031404
+sysbus WriteDoubleWord 0x50031428 0x6001000F
+sysbus WriteDoubleWord 0x4003142C 0x6001002F
+sysbus ReadDoubleWord 0x40031428
+sysbus ReadDoubleWord 0x5003142C
+sysbus WriteDoubleWord 0x50031400 0x80000000
+sysbus ReadDoubleWord 0x40031400
+sysbus WriteDoubleWord 0x40031400 0x00000001
+sysbus ReadDoubleWord 0x50031400
+sysbus WriteDoubleWord 0x50031400 0x80000001
+sysbus ReadDoubleWord 0x40031400
+dcacheS GetRejectedCommandCount
+
+# Read allocate, read hit, write-back hit and a real clean to backing memory.
+sysbus WriteDoubleWord 0x50031408 0x00000010
+sysbus WriteDoubleWord 0x50031400 0x00330001
+sysbus WriteDoubleWord 0x20010000 0x11223344
+sysbus WriteDoubleWord 0x20010004 0x55667788
+sysbus WriteDoubleWord 0x20010008 0x99AABBCC
+sysbus WriteDoubleWord 0x2001000C 0xDDEEFF00
+sysbus ReadDoubleWord 0x60010000
+sysbus WriteDoubleWord 0x20010000 0xAABBCCDD
+sysbus ReadDoubleWord 0x60010000
+sysbus ReadDoubleWord 0x50031410
+sysbus ReadDoubleWord 0x40031414
+sysbus WriteDoubleWord 0x60010000 0xDEADBEEF
+sysbus ReadDoubleWord 0x20010000
+sysbus ReadDoubleWord 0x60010000
+sysbus ReadDoubleWord 0x50031420
+sysbus ReadDoubleWord 0x40031424
+dcacheS GetValidLineCount
+dcacheS GetDirtyLineCount
+sysbus WriteDoubleWord 0x50031428 0x60010000
+sysbus WriteDoubleWord 0x4003142C 0x6001000F
+sysbus WriteDoubleWord 0x50031400 0x00330901
+sysbus ReadDoubleWord 0x40031400
+sysbus ReadDoubleWord 0x50031404
+dcacheS IRQ
+emulation RunFor "0.000127"
+sysbus ReadDoubleWord 0x60010000
+sysbus ReadDoubleWord 0x40031404
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x50031404
+dcacheS IRQ
+sysbus ReadDoubleWord 0x20010000
+dcacheS GetDirtyLineCount
+dcacheS GetWritebackCount
+dcacheS GetMaintenanceInterleavingApproximationCount
+sysbus WriteDoubleWord 0x4003140C 0x00000010
+dcacheS IRQ
+
+# Hardware monitor reset bits are level-sensitive and all counters saturate in
+# the model at their published 32/16-bit maxima.
+sysbus WriteDoubleWord 0x50031400 0x00FF0101
+sysbus ReadDoubleWord 0x40031410
+sysbus ReadDoubleWord 0x50031414
+sysbus ReadDoubleWord 0x40031420
+sysbus ReadDoubleWord 0x50031424
+sysbus ReadDoubleWord 0x60010000
+sysbus ReadDoubleWord 0x50031410
+sysbus WriteDoubleWord 0x40031400 0x00330101
+sysbus ReadDoubleWord 0x60010000
+sysbus ReadDoubleWord 0x50031410
+
+# Clean+invalidate and invalidate-by-address use inclusive 16-byte line bases.
+sysbus WriteDoubleWord 0x20010010 0x01020304
+sysbus ReadDoubleWord 0x60010010
+sysbus WriteWord 0x60010012 0xBEEF
+sysbus ReadDoubleWord 0x20010010
+dcacheS GetDirtyLineCount
+sysbus WriteDoubleWord 0x50031428 0x60010010
+sysbus WriteDoubleWord 0x5003142C 0x6001001F
+sysbus WriteDoubleWord 0x50031400 0x00330B01
+sysbus ReadDoubleWord 0x40031404
+emulation RunFor "0.000128"
+sysbus ReadDoubleWord 0x20010010
+dcacheS GetValidLineCount
+dcacheS GetDirtyLineCount
+sysbus WriteDoubleWord 0x5003140C 0x00000010
+sysbus WriteDoubleWord 0x50031428 0x60010000
+sysbus WriteDoubleWord 0x5003142C 0x6001000F
+sysbus WriteDoubleWord 0x50031400 0x00330A01
+emulation RunFor "0.000128"
+dcacheS GetValidLineCount
+sysbus ReadDoubleWord 0x60010000
+sysbus ReadDoubleWord 0x40031414
+
+# Full invalidate is non-interruptible for cacheable traffic, while an MPU
+# non-cacheable aperture continues to bypass. BSYENDF drives the shared IRQ.
+sysbus WriteDoubleWord 0x20013000 0x0BADF00D
+sysbus WriteDoubleWord 0x5003140C 0x00000012
+sysbus WriteDoubleWord 0x50031408 0x00000002
+sysbus WriteDoubleWord 0x50031400 0x00330203
+sysbus ReadDoubleWord 0x40031404
+sysbus ReadDoubleWord 0x60010000
+sysbus ReadDoubleWord 0x60013000
+dcacheS GetBusyCacheableRejectCount
+emulation RunFor "0.000128"
+sysbus ReadDoubleWord 0x50031404
+dcacheS IRQ
+dcacheS GetValidLineCount
+sysbus WriteDoubleWord 0x4003140C 0x00000002
+dcacheS IRQ
+
+# Write-through is no-allocate on miss and updates both cache/backing on hit;
+# non-cacheable traffic neither allocates nor changes hardware monitors.
+sysbus WriteDoubleWord 0x50031400 0x00FF0201
+sysbus WriteDoubleWord 0x40031400 0x00330201
+sysbus WriteDoubleWord 0x20012000 0x01020304
+sysbus WriteDoubleWord 0x60012000 0xCAFEBABE
+sysbus ReadDoubleWord 0x20012000
+dcacheS GetValidLineCount
+sysbus ReadDoubleWord 0x60012000
+dcacheS GetValidLineCount
+sysbus WriteByte 0x60012001 0x5A
+sysbus ReadDoubleWord 0x20012000
+sysbus ReadDoubleWord 0x60012000
+sysbus ReadDoubleWord 0x50031410
+sysbus ReadDoubleWord 0x40031414
+sysbus ReadDoubleWord 0x50031420
+sysbus ReadDoubleWord 0x40031424
+sysbus WriteDoubleWord 0x20013000 0x12345678
+sysbus ReadDoubleWord 0x60013000
+sysbus WriteDoubleWord 0x20013000 0x87654321
+sysbus ReadDoubleWord 0x60013000
+dcacheS GetValidLineCount
+sysbus ReadDoubleWord 0x50031410
+sysbus ReadDoubleWord 0x40031414
+
+# Three tags with the same index force a real two-way eviction. The dirty line
+# is written to backing before the third line is filled.
+sysbus WriteDoubleWord 0x50031400 0x00330203
+emulation RunFor "0.000128"
+sysbus WriteDoubleWord 0x5003140C 0x00000002
+sysbus WriteDoubleWord 0x20010000 0x11111111
+sysbus WriteDoubleWord 0x20010800 0x22222222
+sysbus WriteDoubleWord 0x20011000 0x33333333
+sysbus ReadDoubleWord 0x60010000
+sysbus WriteDoubleWord 0x60010000 0xAAAAAAAA
+sysbus ReadDoubleWord 0x60010800
+sysbus ReadDoubleWord 0x60011000
+sysbus ReadDoubleWord 0x20010000
+dcacheS GetEvictionCount
+dcacheS GetWritebackCount
+dcacheS GetValidLineCount
+dcacheS GetDirtyLineCount
+dcacheS ClearEvictionDiagnostic
+dcacheS GetEvictionCount
+
+# A failing real downstream SystemBus slave sets ERRF only for a cache-owned
+# writeback. The dirty line is retained, FCR is W1C, and ERRIE is level-sensitive.
+sysbus WriteDoubleWord 0x50031400 0x00330203
+emulation RunFor "0.000128"
+sysbus WriteDoubleWord 0x5003140C 0x00000016
+sysbus WriteDoubleWord 0x50031408 0x00000014
+sysbus WriteDoubleWord 0x20010020 0x13579BDF
+sysbus ReadDoubleWord 0x60010020
+sysbus WriteDoubleWord 0x60010020 0x2468ACE0
+backing SetWriteFaultEnabled true
+sysbus WriteDoubleWord 0x50031428 0x60010020
+sysbus WriteDoubleWord 0x5003142C 0x6001002F
+sysbus WriteDoubleWord 0x50031400 0x00330901
+emulation RunFor "0.000128"
+backing GetWriteFaultEnabled
+sysbus ReadDoubleWord 0x50031404
+dcacheS IRQ
+dcacheS GetDirtyLineCount
+sysbus ReadDoubleWord 0x20010020
+backing SetWriteFaultEnabled false
+sysbus WriteDoubleWord 0x5003140C 0x00000010
+sysbus WriteDoubleWord 0x50031400 0x00330901
+emulation RunFor "0.000128"
+sysbus ReadDoubleWord 0x20010020
+dcacheS GetDirtyLineCount
+sysbus WriteDoubleWord 0x5003140C 0x00000014
+sysbus ReadDoubleWord 0x40031404
+dcacheS IRQ
+
+# Disabling invalidates without cleaning: dirty cache data is deliberately lost.
+sysbus WriteDoubleWord 0x50031400 0x00330203
+emulation RunFor "0.000128"
+sysbus WriteDoubleWord 0x20010030 0xABCDEF01
+sysbus ReadDoubleWord 0x60010030
+sysbus WriteDoubleWord 0x60010030 0x10203040
+sysbus WriteDoubleWord 0x50031400 0x00330200
+sysbus ReadDoubleWord 0x40031400
+dcacheS GetValidLineCount
+dcacheS GetDirtyLineCount
+sysbus ReadDoubleWord 0x20010030
+sysbus WriteDoubleWord 0x40031400 0x00330201
+sysbus ReadDoubleWord 0x60010030
+
+# Typed HCLK updates preserve remaining cycles; RCC clock gating pauses the
+# virtual timer and suppresses register/data accesses rather than polling time.
+sysbus WriteDoubleWord 0x50031400 0x00330203
+emulation RunFor "0.000064"
+hclkProvider SetHClockFrequency 2000000
+dcacheS GetHClockFrequency
+emulation RunFor "0.000031"
+sysbus ReadDoubleWord 0x50031404
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x40031404
+sysbus WriteDoubleWord 0x5003140C 0x00000002
+sysbus WriteDoubleWord 0x50031400 0x00330203
+emulation RunFor "0.000016"
+dcacheS SetClockEnabled false
+dcacheS GetClockEnabled
+sysbus ReadDoubleWord 0x50031404
+sysbus ReadDoubleWord 0x60013000
+emulation RunFor "0.000100"
+dcacheS GetScheduledHClockCycles
+dcacheS SetClockEnabled true
+emulation RunFor "0.000047"
+sysbus ReadDoubleWord 0x40031404
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x50031404
+dcacheS GetClockGatedAccessCount
+
+# Held reset is dominant. Release restarts the documented BUSYF -> BSYENDF
+# reset invalidate while EN and all registers return to reset state.
+dcacheS SetReset true
+dcacheS GetResetAsserted
+sysbus ReadDoubleWord 0x50031400
+dcacheS IRQ
+dcacheS SetReset false
+dcacheS GetResetAsserted
+sysbus ReadDoubleWord 0x40031404
+emulation RunFor "0.000063"
+sysbus ReadDoubleWord 0x50031404
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x40031400
+sysbus ReadDoubleWord 0x50031404
+
+# ES0499 Rev 12 section 2.2.11 is tracked without inventing the unspecified
+# corrupt value. Functional data stays real and the limitation counter changes.
+sysbus WriteDoubleWord 0x50031400 0x00000001
+sysbus WriteDoubleWord 0x20010040 0x55AA33CC
+sysbus ReadDoubleWord 0x60010040
+dcacheS NotifyStop2Or3Entry
+dcacheS NotifyStop2Or3Exit
+sysbus ReadDoubleWord 0x60010040
+dcacheS GetEs0499UnrepresentableCorruptionCount
+dcacheS ModelsEs0499UnspecifiedCorruptValue
+
+# GTZC1 controls DCACHE1_REG security/privilege. Illegal accesses latch TZIC
+# IER3/SR3 bit 7. TZSC LCK is set-only and prevents later attribute changes.
+sysbus WriteDoubleWord 0x50032808 0x00000080
+sysbus WriteDoubleWord 0x50032418 0x00000080
+sysbus WriteDoubleWord 0x50032428 0x00000080
+sysbus ReadDoubleWord 0x40031400
+sysbus ReadDoubleWord 0x50032818
+gtzcIrq IRQ
+sysbus WriteDoubleWord 0x50032828 0x00000080
+gtzcIrq IRQ
+dcacheUnprivileged ReadDoubleWord 0x0
+sysbus ReadDoubleWord 0x50032818
+sysbus ReadDoubleWord 0x50031400
+dcacheS GetIllegalRegisterAccessCount
+sysbus WriteDoubleWord 0x50032400 0x00000001
+sysbus WriteDoubleWord 0x50032418 0x00000000
+sysbus WriteDoubleWord 0x50032428 0x00000000
+sysbus ReadDoubleWord 0x50032418
+sysbus ReadDoubleWord 0x50032428
+tzscS LockedWriteCount
+sysbus WriteDoubleWord 0x50032828 0x00000080
+gtzcIrq IRQ
+
+# Machine-readable approximation/rejection boundary. No host time or firmware
+# state was used to produce any hit, miss, eviction, writeback or flag.
+dcacheS GetReplacementApproximationCount
+dcacheS GetFillTimingApproximationCount
+dcacheS GetBusStallApproximationCount
+dcacheS GetPhysicalLineApproximationCount
+dcacheS GetMaintenanceTimingApproximationCount
+dcacheS GetMaintenanceInterleavingApproximationCount
+dcacheS GetPrivilegeAttributeApproximationCount
+dcacheS GetDataPortRejectedAccessCount
+dcacheS GetApproximationCount
+
+quit

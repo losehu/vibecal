@@ -1,0 +1,216 @@
+:name: STM32U575 CORDIC integer fixed-point virtual-HCLK regression
+:description: Verify all functions, S/NS aliases, transfer widths, scale/precision, zero-overhead pending operation, RRDY, IRQ, DMA and RCC-facing inputs.
+
+mach create "stm32u575-cordic-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_cordic_test.repl
+
+# Exact SVD/CMSIS reset map and machine-readable fidelity contract.
+cordic Size
+cordic GetHClockFrequency
+sysbus ReadDoubleWord 0x40021000
+sysbus ReadDoubleWord 0x50021008
+cordic IRQ
+cordic DMAReadRequest
+cordic DMAWriteRequest
+cordic SupportsAllDocumentedFunctions
+cordic SupportsQ31AndPackedQ15
+cordic SupportsZeroOverheadPipeline
+cordic SupportsDMAHandshake
+cordic UsesIntegerFixedPoint
+cordic UsesVirtualTime
+cordic IsDocumentedProcessingCycleAccurate
+cordic IsCycleAccurate
+cordic GetFidelityStatus
+cordic GetProcessingTimingModel
+cordic GetProductionRccEnableMask
+cordic GetProductionRccResetMask
+cordic GetProductionIrqNumber
+cordic GetProductionDmaReadRequest
+cordic GetProductionDmaWriteRequest
+
+# q1.31 dual-argument/dual-result cosine.  The engine takes exactly five
+# virtual HCLKs; RRDY/IRQ/DMAREN stay asserted through the first of two reads.
+cordic Reset
+sysbus WriteDoubleWord 0x50021000 0x001F0050
+cordic DMAWriteRequest
+sysbus WriteDoubleWord 0x40021004 0x20000000
+cordic GetArgumentWritesReceived
+cordic DMAWriteRequest
+sysbus WriteDoubleWord 0x50021004 0x40000000
+cordic GetOperationBusy
+cordic GetScheduledHClockCycles
+sysbus ReadDoubleWord 0x40021000
+cordic DMAWriteRequest
+emulation RunFor "0.000004999"
+sysbus ReadDoubleWord 0x50021000
+cordic IRQ
+cordic DMAReadRequest
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x40021000
+cordic IRQ
+cordic DMAReadRequest
+sysbus ReadDoubleWord 0x50021008
+sysbus ReadDoubleWord 0x40021000
+cordic IRQ
+cordic DMAReadRequest
+sysbus ReadDoubleWord 0x40021008
+sysbus ReadDoubleWord 0x50021000
+cordic IRQ
+cordic DMAReadRequest
+
+# One-deep zero-overhead operation queue.  A further WDATA write cancels the
+# pending angle and replaces it, while the active calculation is unaffected.
+cordic Reset
+sysbus WriteDoubleWord 0x40021000 0x00000030
+sysbus WriteDoubleWord 0x50021004 0x00000000
+sysbus WriteDoubleWord 0x40021004 0x40000000
+cordic GetOperationPending
+sysbus WriteDoubleWord 0x50021004 0x20000000
+cordic GetPendingOverwriteCount
+cordic GetPipelineTimingApproximationCount
+emulation RunFor "0.000003"
+sysbus ReadDoubleWord 0x40021008
+cordic GetOperationBusy
+emulation RunFor "0.000003"
+sysbus ReadDoubleWord 0x50021008
+
+# q1.15 packs ARG1 in the low halfword and ARG2 in the high halfword, then
+# packs RES1/RES2 in the same order in a single RDATA read.
+cordic Reset
+sysbus WriteDoubleWord 0x50021000 0x00600060
+sysbus WriteDoubleWord 0x40021004 0x40002000
+emulation RunFor "0.000006"
+sysbus ReadDoubleWord 0x50021008
+sysbus ReadDoubleWord 0x40021000
+
+# Every documented function with RM0456 argument/result ordering and scaling.
+# PHASE: x=0.5, y=0.5 -> phase/pi=0.25, modulus=sqrt(0.5).
+cordic Reset
+sysbus WriteDoubleWord 0x40021000 0x00180062
+sysbus WriteDoubleWord 0x50021004 0x40000000
+sysbus WriteDoubleWord 0x40021004 0x40000000
+emulation RunFor "0.000006"
+sysbus ReadDoubleWord 0x50021008
+sysbus ReadDoubleWord 0x40021008
+
+# MODULUS returns the same pair in the opposite order.
+cordic Reset
+sysbus WriteDoubleWord 0x50021000 0x00180063
+sysbus WriteDoubleWord 0x40021004 0x40000000
+sysbus WriteDoubleWord 0x50021004 0x40000000
+emulation RunFor "0.000006"
+sysbus ReadDoubleWord 0x40021008
+sysbus ReadDoubleWord 0x50021008
+
+# ATAN: ARG1=x*2^-2=0.5 for x=2; RES1=atan(2)/(pi*4).
+cordic Reset
+sysbus WriteDoubleWord 0x40021000 0x00000264
+sysbus WriteDoubleWord 0x50021004 0x40000000
+emulation RunFor "0.000006"
+sysbus ReadDoubleWord 0x40021008
+
+# HCOS/HSIN: ARG1=x/2=0.25 for x=0.5, results are divided by two.
+cordic Reset
+sysbus WriteDoubleWord 0x50021000 0x00080165
+sysbus WriteDoubleWord 0x40021004 0x20000000
+emulation RunFor "0.000006"
+sysbus ReadDoubleWord 0x50021008
+sysbus ReadDoubleWord 0x40021008
+
+cordic Reset
+sysbus WriteDoubleWord 0x40021000 0x00080166
+sysbus WriteDoubleWord 0x50021004 0x20000000
+emulation RunFor "0.000006"
+sysbus ReadDoubleWord 0x40021008
+sysbus ReadDoubleWord 0x50021008
+
+# HATAN: ARG1=x/2=0.125 for x=0.25; RES1=atanh(x)/2.
+cordic Reset
+sysbus WriteDoubleWord 0x50021000 0x00000167
+sysbus WriteDoubleWord 0x40021004 0x10000000
+emulation RunFor "0.000006"
+sysbus ReadDoubleWord 0x50021008
+
+# LN: ARG1=x/4=0.5 for x=2; RES1=ln(x)/8.
+cordic Reset
+sysbus WriteDoubleWord 0x40021000 0x00000268
+sysbus WriteDoubleWord 0x50021004 0x40000000
+emulation RunFor "0.000006"
+sysbus ReadDoubleWord 0x40021008
+
+# SQRT: ARG1=x/2=0.5 for x=1; RES1=sqrt(x)/2.
+cordic Reset
+sysbus WriteDoubleWord 0x50021000 0x00000139
+sysbus WriteDoubleWord 0x40021004 0x40000000
+cordic GetScheduledHClockCycles
+emulation RunFor "0.000003"
+sysbus ReadDoubleWord 0x50021008
+
+# SINE primary result order, and visible convergence between one and six
+# precision cycles for the same pi/4 input.
+cordic Reset
+sysbus WriteDoubleWord 0x40021000 0x00000011
+sysbus WriteDoubleWord 0x50021004 0x20000000
+cordic GetScheduledHClockCycles
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x40021008
+
+cordic Reset
+sysbus WriteDoubleWord 0x50021000 0x00000061
+sysbus WriteDoubleWord 0x40021004 0x20000000
+cordic GetScheduledHClockCycles
+emulation RunFor "0.000006"
+sysbus ReadDoubleWord 0x50021008
+
+# Clock gating freezes an in-flight three-cycle calculation without consuming
+# any virtual HCLK edges while the gate is low.
+cordic Reset
+sysbus WriteDoubleWord 0x40021000 0x00000030
+sysbus WriteDoubleWord 0x50021004 0x00000000
+cordic SetClockEnabled false
+emulation RunFor "0.000010"
+sysbus ReadDoubleWord 0x40021000
+cordic IRQ
+cordic DMAReadRequest
+cordic DMAWriteRequest
+cordic SetClockEnabled true
+emulation RunFor "0.000002999"
+sysbus ReadDoubleWord 0x50021000
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x40021000
+sysbus ReadDoubleWord 0x50021008
+cordic GetClockGatedAccessCount
+
+# RCC-facing reset input cancels work, restores CSR=0x50, and holds the bus
+# inaccessible until reset is released.
+sysbus WriteDoubleWord 0x40021000 0x00000060
+sysbus WriteDoubleWord 0x50021004 0x20000000
+cordic SetReset true
+sysbus ReadDoubleWord 0x40021000
+cordic SetReset false
+sysbus ReadDoubleWord 0x50021000
+cordic GetResetAsserted
+
+# Reserved/illegal combinations are deterministic and explicitly counted:
+# FUNC=15, PRECISION=0, SCALE=7, 16-bit NARGS=1/NRES=1, plus attempted RRDY.
+cordic Reset
+sysbus WriteDoubleWord 0x40021000 0x8078070F
+sysbus WriteDoubleWord 0x50021004 0x12345678
+sysbus WriteDoubleWord 0x40021004 0xDEADBEEF
+cordic GetScheduledHClockCycles
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x50021008
+sysbus ReadDoubleWord 0x40021008
+cordic GetReservedConfigurationUseCount
+cordic GetInvalidScaleUseCount
+cordic GetInvalidWidthConfigurationCount
+cordic GetOutOfRangeInputCount
+cordic GetReservedBitWriteCount
+
+# A premature RDATA read is the one API-level boundary that cannot reproduce
+# silicon's blocking AHB wait-state; it returns zero and increments a counter.
+cordic Reset
+sysbus ReadDoubleWord 0x50021008
+sysbus ReadDoubleWord 0x4002100C
+cordic GetBlockingReadApproximationCount
+cordic GetUnsupportedAccessCount

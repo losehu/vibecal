@@ -1,0 +1,84 @@
+:name: STM32U575 ADC1 public-boundary regression
+:description: Exercise LDO, calibration, enable, software conversion, W1C, IRQ, overrun and S/NS aliases without a CPU.
+
+mach create "stm32u575-adc-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_adc_test.repl
+
+# Reset and secure/non-secure alias identity.
+sysbus ReadDoubleWord 0x42028008
+sysbus ReadDoubleWord 0x52028008
+sysbus WriteDoubleWord 0x42028308 0x00040000
+sysbus ReadDoubleWord 0x52028308
+
+# Exit deep power-down and start the regulator. It must not report LDORDY one
+# nanosecond before the public 17 us maximum chosen by this deterministic model.
+sysbus WriteDoubleWord 0x42028008 0x00000000
+sysbus WriteDoubleWord 0x42028008 0x10000000
+emulation RunFor "0.000016999"
+sysbus ReadDoubleWord 0x42028000
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x42028000
+
+# Current firmware settings: 12-bit, OVR overwrite, channel 6, 391-cycle sample.
+sysbus WriteDoubleWord 0x4202800C 0x80001004
+sysbus WriteDoubleWord 0x42028014 0x00180000
+sysbus WriteDoubleWord 0x4202801C 0x00000040
+sysbus WriteDoubleWord 0x42028030 0x00000180
+adc1 SetVoltage 1.65 6
+
+# Offset calibration: exactly 885 cycles at 8 MHz = 110.625 us.
+sysbus WriteDoubleWord 0x42028008 0x90000000
+emulation RunFor "0.000110624"
+sysbus ReadDoubleWord 0x42028008
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x42028008
+
+# Enable: public tSTAB interpretation is 3 + one programmed conversion,
+# 3 + 391 + (12 + 3) = 409 cycles = 51.125 us.
+sysbus WriteDoubleWord 0x42028008 0x10000001
+emulation RunFor "0.000051124"
+sysbus ReadDoubleWord 0x42028000
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x42028000
+
+# Clear ADRDY (W1C), then software-trigger one conversion. PRESC=/2 gives a
+# 7-cycle trigger latency, followed by 391 sample and 15 SAR cycles: 413 cycles.
+sysbus WriteDoubleWord 0x42028000 0x00000001
+sysbus WriteDoubleWord 0x42028008 0x10000005
+emulation RunFor "0.000051624"
+sysbus ReadDoubleWord 0x42028000
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x42028000
+sysbus ReadDoubleWord 0x52028040
+sysbus ReadDoubleWord 0x42028000
+
+# W1C EOSMP/EOS, then verify the EOC interrupt is a level until EOC is cleared.
+sysbus WriteDoubleWord 0x42028000 0x0000000E
+sysbus WriteDoubleWord 0x42028004 0x00000004
+sysbus WriteDoubleWord 0x42028008 0x10000005
+emulation RunFor "0.000051625"
+adc1 IRQ
+sysbus WriteDoubleWord 0x42028000 0x0000000E
+adc1 IRQ
+
+# OVRMOD=1: a second result arriving while EOC remains set raises OVR and
+# overwrites DR. 2.475 V at VREF=3.3 V maps to floor(4096*0.75)=3072.
+adc1 SetVoltage 1.65 6
+sysbus WriteDoubleWord 0x42028008 0x10000005
+emulation RunFor "0.000051625"
+adc1 SetVoltage 2.475 6
+sysbus WriteDoubleWord 0x42028008 0x10000005
+emulation RunFor "0.000051625"
+sysbus ReadDoubleWord 0x42028000
+sysbus ReadDoubleWord 0x52028040
+sysbus ReadDoubleWord 0x42028000
+adc1 IRQ
+
+# CCR writes are blocked while ADEN is set, and become writable after ADDIS
+# has caused hardware-visible ADEN/ADDIS clearing.
+sysbus WriteDoubleWord 0x42028308 0x00000000
+sysbus ReadDoubleWord 0x52028308
+sysbus WriteDoubleWord 0x42028008 0x10000003
+sysbus ReadDoubleWord 0x52028008
+sysbus WriteDoubleWord 0x42028308 0x00000000
+sysbus ReadDoubleWord 0x52028308

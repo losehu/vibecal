@@ -1,0 +1,20 @@
+// Standalone STM32U575 ADC1 test platform.
+//
+// This intentionally omits RCC/PWR/GPIO dependencies and supplies an explicit
+// 16 MHz adc_ker_ck. ADC12.PRESC=/2 in the tests therefore yields fADC=8 MHz.
+// The production platform must pass the real RCC/PWR/GPIO objects instead.
+
+adc12Common: STMCAL.STM32U5_ADC12Common @ {
+        sysbus 0x42028300;
+        sysbus 0x52028300
+    }
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ADC.cs
+
+adc1: STMCAL.STM32U5_ADC1 @ {
+        sysbus 0x42028000;
+        sysbus 0x52028000
+    }
+    common: adc12Common
+    referenceVoltageMicrovolts: 3300000
+    manualKernelClockFrequency: 16000000

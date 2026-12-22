@@ -1,0 +1,571 @@
+:name: STM32U575 DMA2D exact-part behavioral regression
+:description: Exercise the U575 register map, all transfer modes and formats, real SystemBus pixels/CLUTs, IRQ/W1C, suspend/abort, RCC inputs and the documented virtual-HCLK lower bound.
+
+mach create "stm32u575-dma2d-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_dma2d_test.repl
+
+# Exact U575 topology and deliberately bounded fidelity contract.
+dma2dS Size
+dma2dS ExpectedNonSecureBase
+dma2dS ExpectedSecureBase
+dma2dS IrqNumber
+dma2dS RccResetOffset
+dma2dS RccResetMask
+dma2dS RccEnableOffset
+dma2dS RccEnableMask
+dma2dS RccSleepEnableOffset
+dma2dS RccSleepEnableMask
+dma2dS ClockEnableInput
+dma2dS ResetInput
+dma2dS GtzcSecurityConfigurationOffset
+dma2dS GtzcPrivilegeConfigurationOffset
+dma2dS GtzcInterruptEnableOffset
+dma2dS GtzcInterruptStatusOffset
+dma2dS GtzcInterruptClearOffset
+dma2dS GtzcAttributeMask
+dma2dS GtzcAttributeInput
+dma2dS GtzcIllegalAccessEventInput
+dma2dS InputFormatCount
+dma2dS OutputFormatCount
+dma2dS OperatingModeCount
+dma2dS ClutEntryCount
+dma2dS ClutResetValueSpecified
+dma2dS SupportsM2M
+dma2dS SupportsM2MPfc
+dma2dS SupportsM2MBlend
+dma2dS SupportsR2M
+dma2dS SupportsFixedColorBlendModes
+dma2dS SupportsAutomaticClutLoad
+dma2dS SupportsByteWordDoubleWordRegisters
+dma2dS UsesRealSystemBus
+dma2dS UsesVirtualTime
+dma2dS ProductionTriggersAvailable
+dma2dS ModelsRegisterFirewall
+dma2dS ModelsMasterSecurityAttributes
+dma2dS AccessControlConnected
+dma2dS IsCycleAccurate
+dma2dS TimingBoundary
+dma2dS SecurityBoundary
+dma2dS TriggerBoundary
+hclkProvider RegistrationCount
+dma2dS HclkFrequency
+dma2dS SecureAlias
+dma2dNS SecureAlias
+
+# RM0456/SVD reset image.  CLUT reset is architecturally X; this model uses a
+# deterministic zero only for reproducible simulation and exposes that fact.
+sysbus ReadDoubleWord 0x5002B000
+sysbus ReadDoubleWord 0x4002B004
+sysbus ReadDoubleWord 0x5002B008
+sysbus ReadDoubleWord 0x4002B00C
+sysbus ReadDoubleWord 0x5002B010
+sysbus ReadDoubleWord 0x4002B014
+sysbus ReadDoubleWord 0x5002B018
+sysbus ReadDoubleWord 0x4002B01C
+sysbus ReadDoubleWord 0x5002B020
+sysbus ReadDoubleWord 0x4002B024
+sysbus ReadDoubleWord 0x5002B028
+sysbus ReadDoubleWord 0x4002B02C
+sysbus ReadDoubleWord 0x5002B030
+sysbus ReadDoubleWord 0x4002B034
+sysbus ReadDoubleWord 0x5002B038
+sysbus ReadDoubleWord 0x4002B03C
+sysbus ReadDoubleWord 0x5002B040
+sysbus ReadDoubleWord 0x4002B044
+sysbus ReadDoubleWord 0x5002B048
+sysbus ReadDoubleWord 0x4002B04C
+sysbus ReadDoubleWord 0x5002B400
+sysbus ReadDoubleWord 0x4002B800
+
+# Secure/nonsecure aliases share one physical block.  Ordinary registers allow
+# 8/16/32-bit accesses; CLUT entries require aligned 32-bit accesses.
+sysbus WriteDoubleWord 0x5002B408 0x80402010
+sysbus ReadDoubleWord 0x4002B408
+sysbus WriteByte 0x4002B01C 0x02
+sysbus ReadDoubleWord 0x5002B01C
+sysbus WriteWord 0x5002B010 0x1234
+sysbus ReadDoubleWord 0x4002B010
+sysbus WriteByte 0x4002B409 0xFF
+sysbus ReadDoubleWord 0x5002B408
+dma2dS UnsupportedAccessCount
+
+# Writable masks, format-dependent OCOLR view, invalid mode CEIF, IRQ and IFCR
+# write-one-to-clear behavior.
+sysbus WriteDoubleWord 0x5002B010 0xFFFFFFFF
+sysbus WriteDoubleWord 0x4002B034 0x00000002
+sysbus WriteDoubleWord 0x5002B038 0xFFFFFFFF
+sysbus ReadDoubleWord 0x4002B010
+sysbus ReadDoubleWord 0x5002B038
+sysbus WriteDoubleWord 0x4002B044 0x00010001
+sysbus WriteDoubleWord 0x5002B000 0x00062001
+sysbus ReadDoubleWord 0x4002B000
+sysbus ReadDoubleWord 0x5002B004
+dma2dS IRQ
+sysbus WriteByte 0x4002B008 0x20
+sysbus ReadDoubleWord 0x5002B004
+dma2dS IRQ
+dma2dS ConfigurationErrorCount
+dma2dS ReservedBitWriteCount
+
+# M2M copies a 2x2 ARGB8888 rectangle over the real SystemBus.  Both source
+# and destination have a one-pixel line offset.  One logical fetch plus one
+# store per pixel gives the public 2-HCLK/pixel lower-bound fixture.
+dma2dS Reset
+sysbus WriteDoubleWord 0x20000000 0x11223344
+sysbus WriteDoubleWord 0x20000004 0x55667788
+sysbus WriteDoubleWord 0x2000000C 0x99AABBCC
+sysbus WriteDoubleWord 0x20000010 0xDDEEFF00
+sysbus WriteDoubleWord 0x20000100 0x00000000
+sysbus WriteDoubleWord 0x20000104 0x00000000
+sysbus WriteDoubleWord 0x2000010C 0x00000000
+sysbus WriteDoubleWord 0x20000110 0x00000000
+sysbus WriteDoubleWord 0x5002B00C 0x20000000
+sysbus WriteDoubleWord 0x4002B010 0x00000001
+sysbus WriteDoubleWord 0x5002B01C 0x00000000
+sysbus WriteDoubleWord 0x4002B03C 0x20000100
+sysbus WriteDoubleWord 0x5002B040 0x00000001
+sysbus WriteDoubleWord 0x4002B044 0x00020002
+sysbus WriteDoubleWord 0x5002B048 0x00000001
+sysbus WriteDoubleWord 0x4002B000 0x00000601
+dma2dS Busy
+sysbus ReadDoubleWord 0x20000100
+sysbus ReadDoubleWord 0x5002B004
+dma2dS IRQ
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x20000100
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x20000100
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x20000104
+sysbus ReadDoubleWord 0x4002B004
+dma2dS IRQ
+emulation RunFor "0.000004"
+sysbus ReadDoubleWord 0x2000010C
+sysbus ReadDoubleWord 0x20000110
+sysbus ReadDoubleWord 0x5002B004
+sysbus ReadDoubleWord 0x4002B000
+dma2dS IRQ
+dma2dS Busy
+dma2dS CompletedPixelCount
+dma2dS CompletedTransferCount
+dma2dS MasterTransactionCount
+dma2dS TimingApproximationCount
+dma2dS BusArbitrationApproximationCount
+dma2dS TotalLowerBoundHclkCycles
+dma2dS ScheduledHclkCycles
+sysbus WriteDoubleWord 0x5002B008 0x00000004
+sysbus ReadDoubleWord 0x4002B004
+dma2dS IRQ
+sysbus WriteDoubleWord 0x4002B008 0x00000002
+sysbus ReadDoubleWord 0x5002B004
+dma2dS IRQ
+
+# SB swaps the output FIFO byte stream two-by-two, including across RGB888
+# pixel boundaries; it is not modeled as a per-pixel color shortcut.
+dma2dS Reset
+sysbus WriteByte 0x20000200 0x11
+sysbus WriteByte 0x20000201 0x22
+sysbus WriteByte 0x20000202 0x33
+sysbus WriteByte 0x20000203 0x44
+sysbus WriteByte 0x20000204 0x55
+sysbus WriteByte 0x20000205 0x66
+sysbus WriteDoubleWord 0x5002B00C 0x20000200
+sysbus WriteDoubleWord 0x5002B01C 0x00000001
+sysbus WriteDoubleWord 0x5002B034 0x00000100
+sysbus WriteDoubleWord 0x5002B03C 0x20000300
+sysbus WriteDoubleWord 0x5002B044 0x00020001
+sysbus WriteDoubleWord 0x5002B000 0x00000001
+emulation RunFor "0.000004"
+sysbus ReadDoubleWord 0x20000300
+sysbus ReadWord 0x20000304
+
+# M2M_PFC direct formats: RGB888, RGB565, ARGB1555 and ARGB4444 all expand
+# through the real foreground fetch and output PFC.
+dma2dS Reset
+sysbus WriteByte 0x20000400 0x12
+sysbus WriteByte 0x20000401 0x34
+sysbus WriteByte 0x20000402 0x56
+sysbus WriteWord 0x20000410 0xF800
+sysbus WriteWord 0x20000420 0xFC00
+sysbus WriteWord 0x20000430 0xF0F0
+sysbus WriteDoubleWord 0x5002B034 0x00000000
+sysbus WriteDoubleWord 0x5002B044 0x00010001
+sysbus WriteDoubleWord 0x5002B00C 0x20000400
+sysbus WriteDoubleWord 0x5002B01C 0x00000001
+sysbus WriteDoubleWord 0x5002B03C 0x20000500
+sysbus WriteDoubleWord 0x5002B000 0x00010001
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x20000500
+sysbus WriteDoubleWord 0x5002B00C 0x20000410
+sysbus WriteDoubleWord 0x5002B01C 0x00000002
+sysbus WriteDoubleWord 0x5002B03C 0x20000510
+sysbus WriteDoubleWord 0x5002B000 0x00010001
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x20000510
+sysbus WriteDoubleWord 0x5002B00C 0x20000420
+sysbus WriteDoubleWord 0x5002B01C 0x00000003
+sysbus WriteDoubleWord 0x5002B03C 0x20000520
+sysbus WriteDoubleWord 0x5002B000 0x00010001
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x20000520
+sysbus WriteDoubleWord 0x5002B00C 0x20000430
+sysbus WriteDoubleWord 0x5002B01C 0x00000004
+sysbus WriteDoubleWord 0x5002B03C 0x20000530
+sysbus WriteDoubleWord 0x5002B000 0x00010001
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x20000530
+
+# Input/output AI, RBS and combined alpha are applied in the documented PFC
+# order.  The two inversions/swaps intentionally make this an asymmetric test.
+sysbus WriteDoubleWord 0x20000440 0x80112233
+sysbus WriteDoubleWord 0x5002B00C 0x20000440
+sysbus WriteDoubleWord 0x5002B01C 0x80320000
+sysbus WriteDoubleWord 0x5002B034 0x00300000
+sysbus WriteDoubleWord 0x5002B03C 0x20000540
+sysbus WriteDoubleWord 0x5002B000 0x00010001
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x20000540
+
+# Indexed/alpha input formats cover L8, AL44, AL88, L4, A8 and A4.  L4/A4
+# specifically catch the shared-byte nibble addressing and ordering.
+sysbus WriteDoubleWord 0x5002B034 0x00000000
+sysbus WriteDoubleWord 0x5002B404 0xFF102030
+sysbus WriteDoubleWord 0x5002B408 0x80402010
+sysbus WriteByte 0x20000600 0x02
+sysbus WriteDoubleWord 0x5002B00C 0x20000600
+sysbus WriteDoubleWord 0x5002B01C 0x00000005
+sysbus WriteDoubleWord 0x5002B03C 0x20000700
+sysbus WriteDoubleWord 0x5002B000 0x00010001
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x20000700
+sysbus WriteByte 0x20000610 0xA2
+sysbus WriteDoubleWord 0x5002B00C 0x20000610
+sysbus WriteDoubleWord 0x5002B01C 0x00000006
+sysbus WriteDoubleWord 0x5002B03C 0x20000710
+sysbus WriteDoubleWord 0x5002B000 0x00010001
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x20000710
+sysbus WriteWord 0x20000620 0x7702
+sysbus WriteDoubleWord 0x5002B00C 0x20000620
+sysbus WriteDoubleWord 0x5002B01C 0x00000007
+sysbus WriteDoubleWord 0x5002B03C 0x20000720
+sysbus WriteDoubleWord 0x5002B000 0x00010001
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x20000720
+sysbus WriteByte 0x20000630 0x21
+sysbus WriteDoubleWord 0x5002B00C 0x20000630
+sysbus WriteDoubleWord 0x5002B01C 0x00000008
+sysbus WriteDoubleWord 0x5002B03C 0x20000730
+sysbus WriteDoubleWord 0x5002B044 0x00020001
+sysbus WriteDoubleWord 0x5002B000 0x00010001
+emulation RunFor "0.000004"
+sysbus ReadDoubleWord 0x20000730
+sysbus ReadDoubleWord 0x20000734
+sysbus WriteByte 0x20000640 0x40
+sysbus WriteDoubleWord 0x5002B00C 0x20000640
+sysbus WriteDoubleWord 0x5002B01C 0x00000009
+sysbus WriteDoubleWord 0x5002B020 0x00112233
+sysbus WriteDoubleWord 0x5002B03C 0x20000740
+sysbus WriteDoubleWord 0x5002B044 0x00010001
+sysbus WriteDoubleWord 0x5002B000 0x00010001
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x20000740
+sysbus WriteByte 0x20000650 0xF1
+sysbus WriteDoubleWord 0x5002B00C 0x20000650
+sysbus WriteDoubleWord 0x5002B01C 0x0000000A
+sysbus WriteDoubleWord 0x5002B03C 0x20000750
+sysbus WriteDoubleWord 0x5002B044 0x00020001
+sysbus WriteDoubleWord 0x5002B000 0x00010001
+emulation RunFor "0.000004"
+sysbus ReadDoubleWord 0x20000750
+sysbus ReadDoubleWord 0x20000754
+
+# Automatic CLUT loading uses real SystemBus memory.  CPU CLUT access while
+# busy raises CAEIF; completion raises CTCIF.  RGB888 CLUT entries are packed
+# on a byte stream and need not be word-aligned.
+dma2dS Reset
+sysbus WriteDoubleWord 0x20001000 0x80112233
+sysbus WriteDoubleWord 0x20001004 0xFF445566
+sysbus WriteDoubleWord 0x5002B000 0x00001800
+sysbus WriteDoubleWord 0x5002B02C 0x20001000
+sysbus WriteDoubleWord 0x5002B01C 0x00000120
+dma2dS Busy
+sysbus ReadDoubleWord 0x5002B400
+sysbus ReadDoubleWord 0x5002B004
+dma2dS IRQ
+emulation RunFor "0.000001"
+dma2dS Busy
+emulation RunFor "0.000001"
+dma2dS Busy
+sysbus ReadDoubleWord 0x4002B01C
+sysbus ReadDoubleWord 0x4002B004
+sysbus ReadDoubleWord 0x4002B400
+sysbus ReadDoubleWord 0x4002B404
+dma2dS IRQ
+dma2dS CompletedClutLoadCount
+dma2dS MasterTransactionCount
+dma2dS TimingApproximationCount
+sysbus WriteDoubleWord 0x5002B008 0x18
+sysbus WriteByte 0x20001009 0x10
+sysbus WriteByte 0x2000100A 0x20
+sysbus WriteByte 0x2000100B 0x30
+sysbus WriteByte 0x2000100C 0x40
+sysbus WriteByte 0x2000100D 0x50
+sysbus WriteByte 0x2000100E 0x60
+sysbus WriteDoubleWord 0x5002B02C 0x20001009
+sysbus WriteDoubleWord 0x5002B01C 0x00000130
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x5002B400
+sysbus ReadDoubleWord 0x5002B404
+
+# CLUT misalignment is CEIF; an unmapped master access is TEIF.  START is
+# cleared in both cases and enabled sources drive the shared IRQ level.
+dma2dS Reset
+sysbus WriteDoubleWord 0x5002B000 0x00002100
+sysbus WriteDoubleWord 0x5002B02C 0x20001002
+sysbus WriteDoubleWord 0x5002B01C 0x00000020
+sysbus ReadDoubleWord 0x5002B01C
+sysbus ReadDoubleWord 0x5002B004
+dma2dS IRQ
+sysbus WriteDoubleWord 0x5002B008 0x20
+sysbus WriteDoubleWord 0x5002B02C 0x60000000
+sysbus WriteDoubleWord 0x5002B01C 0x00000020
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x5002B01C
+sysbus ReadDoubleWord 0x5002B004
+dma2dS IRQ
+dma2dS TransferErrorCount
+
+# Automatic CLUT loading obeys the same SUSP/ABORT controls.  No CTCIF is
+# raised for the aborted operation and its START bit is cleared.
+dma2dS Reset
+sysbus WriteDoubleWord 0x5002B02C 0x20001000
+sysbus WriteDoubleWord 0x5002B01C 0x00000120
+sysbus WriteByte 0x5002B000 0x02
+emulation RunFor "0.000010"
+dma2dS Busy
+dma2dS Suspended
+dma2dS CompletedClutLoadCount
+sysbus WriteByte 0x5002B000 0x00
+emulation RunFor "0.000001"
+sysbus WriteByte 0x5002B000 0x04
+dma2dS Busy
+sysbus ReadDoubleWord 0x5002B400
+sysbus ReadDoubleWord 0x5002B01C
+sysbus ReadDoubleWord 0x5002B004
+dma2dS AbortCount
+
+# Standard blending plus both fixed-color modes use the RM0456 floor-rounded
+# equation: half-alpha red over opaque blue gives 0xFF80007F.
+dma2dS Reset
+sysbus WriteDoubleWord 0x20001100 0x80FF0000
+sysbus WriteDoubleWord 0x20001110 0xFF0000FF
+sysbus WriteDoubleWord 0x5002B00C 0x20001100
+sysbus WriteDoubleWord 0x5002B014 0x20001110
+sysbus WriteDoubleWord 0x5002B01C 0x00000000
+sysbus WriteDoubleWord 0x5002B024 0x00000000
+sysbus WriteDoubleWord 0x5002B034 0x00000000
+sysbus WriteDoubleWord 0x5002B03C 0x20001200
+sysbus WriteDoubleWord 0x5002B044 0x00010001
+sysbus WriteDoubleWord 0x5002B000 0x00020001
+emulation RunFor "0.000003"
+sysbus ReadDoubleWord 0x20001200
+sysbus WriteDoubleWord 0x5002B020 0x00FF0000
+sysbus WriteDoubleWord 0x5002B01C 0x80010000
+sysbus WriteDoubleWord 0x5002B03C 0x20001210
+sysbus WriteDoubleWord 0x5002B000 0x00040001
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x20001210
+sysbus WriteDoubleWord 0x5002B01C 0x00000000
+sysbus WriteDoubleWord 0x5002B028 0x000000FF
+sysbus WriteDoubleWord 0x5002B024 0x00000000
+sysbus WriteDoubleWord 0x5002B03C 0x20001220
+sysbus WriteDoubleWord 0x5002B000 0x00050001
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x20001220
+
+# R2M writes only the output stream and honors per-line pixel offsets.  The
+# destination rows below are separated by one RGB565 pixel.
+dma2dS Reset
+sysbus WriteDoubleWord 0x5002B034 0x00000002
+sysbus WriteDoubleWord 0x5002B038 0x0000F800
+sysbus WriteDoubleWord 0x5002B03C 0x20001300
+sysbus WriteDoubleWord 0x5002B040 0x00000001
+sysbus WriteDoubleWord 0x5002B044 0x00020002
+sysbus WriteDoubleWord 0x5002B000 0x00030001
+emulation RunFor "0.000004"
+sysbus ReadDoubleWord 0x20001300
+sysbus ReadWord 0x20001306
+sysbus ReadWord 0x20001308
+dma2dS MasterTransactionCount
+
+# The remaining R2M output formats exercise the alternate OCOLR views and
+# output byte layouts.  AI/RBS are also active for an ARGB8888 fill.
+dma2dS Reset
+sysbus WriteDoubleWord 0x5002B044 0x00010001
+sysbus WriteDoubleWord 0x5002B034 0x00000001
+sysbus WriteDoubleWord 0x5002B038 0xAA112233
+sysbus WriteDoubleWord 0x5002B03C 0x20001320
+sysbus WriteDoubleWord 0x5002B000 0x00030001
+emulation RunFor "0.000001"
+sysbus ReadByte 0x20001320
+sysbus ReadByte 0x20001321
+sysbus ReadByte 0x20001322
+sysbus WriteDoubleWord 0x5002B034 0x00000003
+sysbus WriteDoubleWord 0x5002B038 0x0000FC00
+sysbus WriteDoubleWord 0x5002B03C 0x20001330
+sysbus WriteDoubleWord 0x5002B000 0x00030001
+emulation RunFor "0.000001"
+sysbus ReadWord 0x20001330
+sysbus WriteDoubleWord 0x5002B034 0x00000004
+sysbus WriteDoubleWord 0x5002B038 0x0000F0F0
+sysbus WriteDoubleWord 0x5002B03C 0x20001340
+sysbus WriteDoubleWord 0x5002B000 0x00030001
+emulation RunFor "0.000001"
+sysbus ReadWord 0x20001340
+sysbus WriteDoubleWord 0x5002B034 0x00300000
+sysbus WriteDoubleWord 0x5002B038 0x80112233
+sysbus WriteDoubleWord 0x5002B03C 0x20001350
+sysbus WriteDoubleWord 0x5002B000 0x00030001
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x20001350
+
+# LOM=1 interprets every source/output offset literally in bytes.  The second
+# RGB565 row starts after 2 data bytes plus a 3-byte source/output gap.
+dma2dS Reset
+sysbus WriteWord 0x20001380 0xF800
+sysbus WriteWord 0x20001385 0x07E0
+sysbus WriteDoubleWord 0x5002B00C 0x20001380
+sysbus WriteDoubleWord 0x5002B010 0x00000003
+sysbus WriteDoubleWord 0x5002B01C 0x00000002
+sysbus WriteDoubleWord 0x5002B034 0x00000002
+sysbus WriteDoubleWord 0x5002B03C 0x200013A0
+sysbus WriteDoubleWord 0x5002B040 0x00000003
+sysbus WriteDoubleWord 0x5002B044 0x00010002
+sysbus WriteDoubleWord 0x5002B000 0x00010041
+emulation RunFor "0.000004"
+sysbus ReadWord 0x200013A0
+sysbus ReadWord 0x200013A5
+
+# Suspension preserves the active transfer without consuming virtual HCLK;
+# resume commits the first pixel and ABORT cancels the second without TCIF.
+dma2dS Reset
+sysbus WriteDoubleWord 0x20001400 0xAABBCCDD
+sysbus WriteDoubleWord 0x20001404 0x11223344
+sysbus WriteDoubleWord 0x5002B00C 0x20001400
+sysbus WriteDoubleWord 0x5002B01C 0x00000000
+sysbus WriteDoubleWord 0x5002B03C 0x20001500
+sysbus WriteDoubleWord 0x5002B044 0x00020001
+sysbus WriteDoubleWord 0x5002B000 0x00000001
+sysbus WriteByte 0x5002B000 0x02
+dma2dS Suspended
+sysbus ReadDoubleWord 0x5002B000
+emulation RunFor "0.000010"
+sysbus ReadDoubleWord 0x20001500
+sysbus WriteByte 0x4002B000 0x00
+dma2dS Suspended
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x20001500
+sysbus WriteDoubleWord 0x5002B03C 0x20001600
+sysbus ReadDoubleWord 0x4002B03C
+sysbus WriteDoubleWord 0x5002B024 0x00000020
+sysbus ReadDoubleWord 0x4002B004
+sysbus WriteByte 0x5002B000 0x04
+dma2dS Busy
+sysbus ReadDoubleWord 0x20001504
+sysbus ReadDoubleWord 0x5002B004
+dma2dS AbortCount
+dma2dS ActiveWriteIgnoredCount
+dma2dS ConfigurationErrorCount
+
+# Typed HCLK and AMTCR.DT drive virtual-time lower bounds.  At 500 kHz one
+# M2M pixel takes 4 us.  At 1 MHz with DT=3, two logical master transactions
+# take 5 us (2 access cycles plus one exact 3-cycle minimum gap).
+dma2dS Reset
+hclkProvider SetHClockFrequency 500000
+dma2dS HclkFrequency
+sysbus WriteDoubleWord 0x20001700 0xCAFEBABE
+sysbus WriteDoubleWord 0x5002B00C 0x20001700
+sysbus WriteDoubleWord 0x5002B01C 0x00000000
+sysbus WriteDoubleWord 0x5002B03C 0x20001800
+sysbus WriteDoubleWord 0x5002B044 0x00010001
+sysbus WriteDoubleWord 0x5002B000 0x00000001
+emulation RunFor "0.000003"
+sysbus ReadDoubleWord 0x20001800
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x20001800
+hclkProvider SetHClockFrequency 1000000
+dma2dS Reset
+sysbus WriteDoubleWord 0x20001710 0x0BADF00D
+sysbus WriteDoubleWord 0x5002B00C 0x20001710
+sysbus WriteDoubleWord 0x5002B01C 0x00000000
+sysbus WriteDoubleWord 0x5002B03C 0x20001810
+sysbus WriteDoubleWord 0x5002B044 0x00010001
+sysbus WriteDoubleWord 0x5002B04C 0x00000301
+sysbus WriteDoubleWord 0x5002B000 0x00000001
+dma2dS ScheduledHclkCycles
+emulation RunFor "0.000004"
+sysbus ReadDoubleWord 0x20001810
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x20001810
+dma2dS TotalLowerBoundHclkCycles
+dma2dS MasterTransactionCount
+
+# RCC clock gating pauses an already active transfer and makes the register
+# window inaccessible.  A held RCC reset cancels work and restores reset state.
+dma2dS Reset
+sysbus WriteDoubleWord 0x20001900 0x12345678
+sysbus WriteDoubleWord 0x5002B00C 0x20001900
+sysbus WriteDoubleWord 0x5002B01C 0x00000000
+sysbus WriteDoubleWord 0x5002B03C 0x20001A00
+sysbus WriteDoubleWord 0x5002B044 0x00010001
+sysbus WriteDoubleWord 0x5002B000 0x00000001
+emulation RunFor "0.000001"
+dma2dS SetClockEnabled false
+dma2dS Busy
+sysbus ReadDoubleWord 0x5002B000
+emulation RunFor "0.000010"
+sysbus ReadDoubleWord 0x20001A00
+dma2dS SetClockEnabled true
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x20001A00
+dma2dS ClockGatedAccessCount
+sysbus WriteDoubleWord 0x5002B03C 0x20001B00
+sysbus WriteDoubleWord 0x5002B000 0x00000001
+dma2dS SetReset true
+dma2dS ResetAsserted
+dma2dS Busy
+sysbus ReadDoubleWord 0x5002B000
+dma2dS SetReset false
+dma2dS ResetAsserted
+sysbus ReadDoubleWord 0x4002B000
+sysbus ReadDoubleWord 0x5002B004
+sysbus ReadDoubleWord 0x20001B00
+
+# GTZC1 owns DMA2D register attribution at SECCFGR3/PRIVCFGR3 bit 5.  Both a
+# non-secure transaction and a secure-unprivileged transaction are rejected,
+# preserve the physical register, and latch exactly TZIC1 event input 69 at
+# IER3/SR3/FCR3 bit 5.  CPU accesses use live Cortex-M33 context; the third
+# frontend below only supplies deterministic monitor attribution.
+dma2dS Reset
+sysbus WriteDoubleWord 0x5002B00C 0x11223344
+sysbus WriteDoubleWord 0x50032808 0x00000020
+sysbus WriteDoubleWord 0x50032418 0x00000020
+sysbus WriteDoubleWord 0x50032428 0x00000020
+sysbus ReadDoubleWord 0x50032418
+sysbus ReadDoubleWord 0x50032428
+sysbus WriteDoubleWord 0x4002B00C 0x55667788
+sysbus ReadDoubleWord 0x5002B00C
+sysbus ReadDoubleWord 0x50032818
+gtzcIrq IRQ
+sysbus WriteDoubleWord 0x50032828 0x00000020
+gtzcIrq IRQ
+dma2dUnprivileged ReadDoubleWord 0xC
+sysbus ReadDoubleWord 0x50032818
+gtzcIrq IRQ
+sysbus ReadDoubleWord 0x5002B00C
+dma2dS IllegalRegisterAccessCount
+gtzcIrq IllegalAccessEventCount
+gtzcIrq LastEventInput
+sysbus WriteDoubleWord 0x50032828 0x00000020
+gtzcIrq IRQ

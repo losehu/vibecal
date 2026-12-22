@@ -1,0 +1,50 @@
+// Standalone STM32U575 ADC4 with exact Secure/Non-secure aliases, GTZC2 and
+// a typed RCC clock/gate/reset/autonomous fixture.
+
+adc4Clock: STMCAL.Tests.STM32U5_ADC4ClockTestProvider @ sysbus 0x20000000
+    hclkFrequency: 1000000
+    kernelClockFrequency: 1000000
+    synchronousToHclk: true
+    interfaceClockEnabled: true
+    resetAsserted: false
+    autonomousModeEnabled: false
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ADC4Interfaces.cs
+        include @STMCAL_STM32U5ADC4ClockTestProvider.cs
+
+tzic2S: STMCAL.STM32U5_GTZC_TZIC @ sysbus 0x56023400
+    instance: 2
+    secureAlias: true
+    preinit:
+        include @../peripherals/STMCAL_STM32U5GTZCController.cs
+
+tzsc2S: STMCAL.STM32U5_GTZC_TZSC @ sysbus 0x56023000
+    instance: 2
+    secureAlias: true
+    interruptController: tzic2S
+
+tzsc2NS: STMCAL.STM32U5_GTZC_TZSC @ sysbus 0x46023000
+    instance: 2
+    secureAlias: false
+    sharedController: tzsc2S
+
+adc4S: STMCAL.STM32U5_ADC4 @ sysbus 0x56021000
+    clockProvider: adc4Clock
+    secureAlias: true
+    privilegedAccess: true
+    accessController: tzsc2S
+    violationController: tzic2S
+    referenceVoltageMicrovolts: 3300000
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ADC4.cs
+
+adc4NS: STMCAL.STM32U5_ADC4 @ sysbus 0x46021000
+    secureAlias: false
+    privilegedAccess: true
+    sharedADC4: adc4S
+
+// Monitor/debug fallback attribution for an unprivileged transaction.
+adc4Unprivileged: STMCAL.STM32U5_ADC4 @ sysbus 0x20001000
+    secureAlias: true
+    privilegedAccess: false
+    sharedADC4: adc4S

@@ -1,0 +1,1003 @@
+// STM32U575RIT6Q Renode platform for STMCAL.
+//
+// This is the real instruction-level backend entry point.  The CPU is Renode's
+// Cortex-M33 implementation; every STM32U575 SVD peripheral is mapped either as
+// a hand-written behavioral model candidate below or as a generated register
+// window in generated/stm32u575_svd_windows.repl.
+
+using "generated/stm32u575_svd_windows.repl"
+
+nvic: IRQControllers.NVIC @ {
+        sysbus new Bus.BusPointRegistration { address: 0xE000E000; cpu: cpu };
+        sysbus new Bus.BusMultiRegistration { address: 0xE002E000; size: 0x1000; region: "NonSecure"; cpu: cpu }
+    }
+    // U575 reset runs from 4-MHz MSIS. RCC retimes the active Secure SysTick
+    // bank when firmware switches HCLK; synchronizing an inactive S/NS bank
+    // across a later security-state transition remains an explicit gap.
+    systickFrequency: 4000000
+    priorityMask: 0xF0
+    IRQ -> cpu@0
+
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m33"
+    nvic: nvic
+    enableTrustZone: true
+    IDAUEnabled: true
+    numberOfSAURegions: 8
+    numberOfIDAURegions: 9
+
+// GTZC1 and GTZC2 share the architectural GTZC interrupt line. Each TZIC
+// retains its own status/enable state before the two levels are combined.
+gtzcIrq: Miscellaneous.CombinedInput @ none
+    numberOfInputs: 2
+    -> nvic@8
+
+// One erased-state 2-MiB dual-bank Flash array backs both aliases. Host image
+// loading uses its explicit bulk-loader path; guest narrow writes are accepted
+// only by the FLASH programming state machine.
+flash: STMCAL.STM32U5_FlashArray @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x08000000; size: 0x200000 };
+        sysbus new Bus.BusRangeRegistration { address: 0x0C000000; size: 0x200000 }
+    }
+    size: 0x200000
+    preinit:
+        include @peripherals/STMCAL_STM32U5Flash.cs
+
+// RM0456 Figure 4 exposes 32 KiB of System Memory at 0x0BF90000. ST does not
+// publish the U575 Boot ROM/RSS image, so keep the exact aperture immutable and
+// visibly unavailable (0xFF) instead of fabricating executable contents.
+systemMemory: STMCAL.STM32U5_ReadOnlyRegion @ sysbus 0x0BF90000
+    size: 0x8000
+    fillByte: 0xFF
+    preinit:
+        include @peripherals/STMCAL_STM32U5Memory.cs
+
+// This is the 512-byte Flash OTP aperture, not an option-byte RAM window.
+// Direct bus writes cannot program OTP on silicon; programming will eventually
+// be driven by the FLASH controller model. The default instance is unprogrammed.
+otp: STMCAL.STM32U5_ReadOnlyRegion @ sysbus 0x0BFA0000
+    size: 0x200
+    fillByte: 0xFF
+
+// Factory information is read-only. PACKAGE and FLASHSIZE describe the exact
+// STM32U575RIT6Q target. The default UID spells synthetic lot "SIMU575" and is
+// configurable through the model's SetUID host method; it is not a physical UID.
+deviceInformation: STMCAL.STM32U5_DeviceInformation @ sysbus 0x0BFA0400
+
+// TZIC is always secure, while paired TZSC frontends preserve the bus alias
+// attribution and share one controller state. Target peripherals query TZSC;
+// SRAM MPCBB violations below feed the documented sticky TZIC inputs.
+tzic1S: STMCAL.STM32U5_GTZC_TZIC @ sysbus 0x50032800
+    instance: 1
+    secureAlias: true
+    preinit:
+        include @peripherals/STMCAL_STM32U5GTZCController.cs
+    IRQ -> gtzcIrq@0
+
+tzic1NS: STMCAL.STM32U5_GTZC_TZIC @ sysbus 0x40032800
+    instance: 1
+    secureAlias: false
+    sharedController: tzic1S
+
+tzsc1S: STMCAL.STM32U5_GTZC_TZSC @ sysbus 0x50032400
+    instance: 1
+    secureAlias: true
+    interruptController: tzic1S
+    [86] -> ramcfgS@[2]
+    [214] -> ramcfgS@[3]
+
+tzsc1NS: STMCAL.STM32U5_GTZC_TZSC @ sysbus 0x40032400
+    instance: 1
+    secureAlias: false
+    sharedController: tzsc1S
+
+tzic2S: STMCAL.STM32U5_GTZC_TZIC @ sysbus 0x56023400
+    instance: 2
+    secureAlias: true
+    IRQ -> gtzcIrq@1
+
+tzic2NS: STMCAL.STM32U5_GTZC_TZIC @ sysbus 0x46023400
+    instance: 2
+    secureAlias: false
+    sharedController: tzic2S
+
+tzsc2S: STMCAL.STM32U5_GTZC_TZSC @ sysbus 0x56023000
+    instance: 2
+    secureAlias: true
+    interruptController: tzic2S
+
+tzsc2NS: STMCAL.STM32U5_GTZC_TZSC @ sysbus 0x46023000
+    instance: 2
+    secureAlias: false
+    sharedController: tzsc2S
+
+// U575's four implemented MPCBB instances protect 512-byte SRAM blocks. The
+// S/NS register aliases share one controller instance per physical SRAM bank.
+mpcbb1: STMCAL.STM32U5_MPCBB @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40032C00; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50032C00; size: 0x400 }
+    }
+    superblocks: 12
+    trustZoneEnabled: true
+    preinit:
+        include @peripherals/STMCAL_STM32U5GTZC.cs
+
+mpcbb2: STMCAL.STM32U5_MPCBB @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40033000; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50033000; size: 0x400 }
+    }
+    superblocks: 4
+    trustZoneEnabled: true
+
+mpcbb3: STMCAL.STM32U5_MPCBB @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40033400; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50033400; size: 0x400 }
+    }
+    superblocks: 32
+    trustZoneEnabled: true
+
+mpcbb4: STMCAL.STM32U5_MPCBB @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x46023800; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x56023800; size: 0x400 }
+    }
+    superblocks: 1
+    trustZoneEnabled: true
+
+// Each bank is an executable, state-aware memory target. Both aliases share
+// its byte array, while Cortex-M data accesses are checked against the live
+// MPCBB security/privilege bits. Non-CPU masters without transaction metadata
+// remain an explicit fidelity gap.
+sram1: STMCAL.STM32U5_MPCBBMemory @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x20000000; size: 0x30000 };
+        sysbus new Bus.BusRangeRegistration { address: 0x30000000; size: 0x30000 }
+    }
+    size: 0x30000
+    controller: mpcbb1
+    SecurityViolation -> tzic1S@120
+    preinit:
+        include @peripherals/STMCAL_STM32U5MPCBBMemory.cs
+
+sram2: STMCAL.STM32U5_MPCBBMemory @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x20030000; size: 0x10000 };
+        sysbus new Bus.BusRangeRegistration { address: 0x30030000; size: 0x10000 }
+    }
+    size: 0x10000
+    controller: mpcbb2
+    SecurityViolation -> tzic1S@122
+
+sram3: STMCAL.STM32U5_MPCBBMemory @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x20040000; size: 0x80000 };
+        sysbus new Bus.BusRangeRegistration { address: 0x30040000; size: 0x80000 }
+    }
+    size: 0x80000
+    controller: mpcbb3
+    SecurityViolation -> tzic1S@124
+
+sram4: STMCAL.STM32U5_MPCBBMemory @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x28000000; size: 0x4000 };
+        sysbus new Bus.BusRangeRegistration { address: 0x38000000; size: 0x4000 }
+    }
+    size: 0x4000
+    controller: mpcbb4
+    SecurityViolation -> tzic2S@56
+
+// One physical 2-KiB backup SRAM array is visible through the non-secure and
+// secure AHB1 aliases. Retention/tamper gating still belongs to PWR/TAMP/GTZC.
+backupSram: Memory.MappedMemory @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40036400; size: 0x800 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50036400; size: 0x800 }
+    }
+    size: 0x800
+
+// Debug-sideband aperture for external switch state and LCD panel output.  It
+// never patches firmware memory: keypad and panel behavior cross the boundary
+// exclusively through the modeled PCB GPIO pins.
+stmcalUi: STMCAL.UIBridge @ sysbus 0x2FFF0000
+    preinit:
+        include @peripherals/STMCAL_UIBridge.cs
+
+// PWR owns the voltage envelope used by RCC when a pending SYSCLK switch
+// completes, so construct it first. Both security aliases reach one physical
+// virtual-time state machine; ordinary reads never manufacture ready flags.
+pwr: STMCAL.STM32U5_PWRStateMachine @ {
+        sysbus new Bus.BusPointRegistration { address: 0x46020800 };
+        sysbus new Bus.BusPointRegistration { address: 0x56020800 }
+    }
+    preinit:
+        include @peripherals/STMCAL_STM32U5Peripherals.cs
+        include @peripherals/STMCAL_STM32U5ClockInterfaces.cs
+        include @peripherals/STMCAL_STM32U5ResetFabric.cs
+        include @peripherals/STMCAL_STM32U5ClockPower.cs
+    BackupDomainWriteEnable -> backupDomain@3
+
+// RCC reset writes are routed to the physical object behind each Secure bus
+// address. This covers every U575 RSTR line, including shared reset domains;
+// the named GPIO outputs remain available only for standalone model tests.
+resetFabric: STMCAL.STM32U5_ResetFabric @ none
+
+rcc: STMCAL.STM32U5_RCCClockStateMachine @ {
+        sysbus new Bus.BusPointRegistration { address: 0x46020C00 };
+        sysbus new Bus.BusPointRegistration { address: 0x56020C00 }
+    }
+    pwr: pwr
+    cpu: cpu
+    nvic: nvic
+    resetFabric: resetFabric
+    IRQ -> nvic@9
+    SPI1ClockEnable -> spi1@0
+    SPI2ClockEnable -> spi2@0
+    SPI3ClockEnable -> spi3@0
+    I2C1ClockEnable -> i2c1@0
+    I2C2ClockEnable -> i2c2@0
+    I2C3ClockEnable -> i2c3@0
+    I2C4ClockEnable -> i2c4@0
+    LPTIM1ClockEnable -> lptim1S@0
+    LPTIM2ClockEnable -> lptim2S@0
+    LPTIM3ClockEnable -> lptim3S@0
+    LPTIM4ClockEnable -> lptim4S@0
+    LPDMA1ClockEnable -> lpdma1S@32
+    CORDICClockEnable -> cordic@0
+    DCACHEClockEnable -> dcacheS@0
+    RAMCFGClockEnable -> ramcfgS@0
+    HASHClockEnable -> hash@0
+    RNGClockEnable -> rng@0
+    WWDGClockEnable -> wwdgS@0
+    BackupDomainReset -> iwdgS@2
+    HSIReady -> syscfgS@24
+    LSIReady -> iwdgS@3
+    SYSCFGClockEnable -> syscfgS@22
+    TIM1ClockEnable -> tim1S@0
+    TIM2ClockEnable -> tim2S@0
+    TIM3ClockEnable -> tim3S@0
+    TIM4ClockEnable -> tim4S@0
+    TIM5ClockEnable -> tim5S@0
+    TIM6ClockEnable -> tim6S@0
+    TIM7ClockEnable -> tim7S@0
+    TIM8ClockEnable -> tim8S@0
+    TIM15ClockEnable -> tim15S@0
+    TIM16ClockEnable -> tim16S@0
+    TIM17ClockEnable -> tim17S@0
+
+// Exact STM32U575 SYSCFG programmer's view.  The public family SVD contains
+// U59x-only OTG_HS PHY registers and wrong reset images; the generator filters
+// those before this hand-written model replaces both aliases. Compensation
+// readiness consumes live HCLK and the real RCC HSI-ready level. The analog
+// trim code/latency, RSS execution and CPU PPB lock enforcement remain explicit
+// cross-block or unpublished boundaries rather than fabricated success paths.
+syscfgS: STMCAL.STM32U5_SYSCFG @ sysbus 0x56000400
+    secureAlias: true
+    privilegedAccess: true
+    trustZoneEnabled: true
+    clockProvider: rcc
+    clockEnabled: false
+    hsiReady: false
+    preinit:
+        include @peripherals/STMCAL_STM32U5SYSCFG.cs
+    FpuIRQ -> nvic@95
+    SecurityIllegalAccess -> tzic2S@32
+
+syscfgNS: STMCAL.STM32U5_SYSCFG @ sysbus 0x46000400
+    secureAlias: false
+    privilegedAccess: true
+    sharedSyscfg: syscfgS
+
+// RAMCFG erases the five exact U575 SRAM banks through real SystemBus writes
+// and consumes one live HCLK per 32-bit word.  GTZC1's live SECCFGR3 and
+// PRIVCFGR3 bit 22 levels drive the access filter; ECC NMI is routed into the
+// architectural exception rather than being disguised as an external IRQ.
+nmiInput: STMCAL.ARMv8M_NMIInput @ none
+    nvic: nvic
+    preinit:
+        include @peripherals/STMCAL_ARMv8MNMIInput.cs
+
+ramcfgS: STMCAL.STM32U5_RAMCFG @ sysbus 0x50026000
+    secureAlias: true
+    privilegedAccess: true
+    clockProvider: rcc
+    clockEnabled: false
+    preinit:
+        include @peripherals/STMCAL_STM32U5RAMCFG.cs
+    IRQ -> nvic@5
+    NMI -> nmiInput@0
+    SecurityIllegalAccess -> tzic1S@86
+
+ramcfgNS: STMCAL.STM32U5_RAMCFG @ sysbus 0x40026000
+    secureAlias: false
+    privilegedAccess: true
+    sharedRamcfg: ramcfgS
+
+// RTC and TAMP are one retained backup domain driven atomically from RCC.BDCR
+// and PWR.DBPR. There is no host wall clock: calendar/tamper progress consumes
+// only the selected ready RTCCLK in Renode virtual time. RTC secure/non-secure
+// interrupt routing remains separate; TAMP's two attribution levels share the
+// architectural IRQ4 through an explicit level combiner.
+tampIrq: Miscellaneous.CombinedInput @ none
+    numberOfInputs: 2
+    -> nvic@4
+
+backupDomain: STMCAL.STM32U5_BackupDomain @ none
+    kernelClockFrequency: 32768
+    apbClockFrequency: 4000000
+    clockEnabled: false
+    apbClockEnabled: false
+    clockSource: 0
+    dbpWriteEnabled: false
+    clockProvider: rcc
+    preinit:
+        include @peripherals/STMCAL_STM32U5RTCTAMP.cs
+
+rtcS: STMCAL.STM32U5_RTC @ sysbus 0x56007800
+    domain: backupDomain
+    secureAlias: true
+    privilegedAccess: true
+    IRQ -> nvic@3
+
+rtcNS: STMCAL.STM32U5_RTC @ sysbus 0x46007800
+    domain: backupDomain
+    secureAlias: false
+    privilegedAccess: true
+    IRQ -> nvic@2
+
+tampS: STMCAL.STM32U5_TAMP @ sysbus 0x56007C00
+    domain: backupDomain
+    secureAlias: true
+    privilegedAccess: true
+    IRQ -> tampIrq@1
+
+tampNS: STMCAL.STM32U5_TAMP @ sysbus 0x46007C00
+    domain: backupDomain
+    secureAlias: false
+    privilegedAccess: true
+    IRQ -> tampIrq@0
+
+// One physical watchdog state sits behind each S/NS alias. IWDG starts only
+// after an explicit CCCC key (the default option-byte mode is software start),
+// requests and waits for RCC's real LSI-ready transition, and is not APB-gated.
+// WWDG consumes live PCLK1 and its real RCC_APB1ENR1.WWDGEN gate. Each reset
+// source first latches the corresponding read-only RCC_CSR cause flag, then
+// requests a whole-machine system reset through the controller below.
+iwdgS: STMCAL.STM32U5_IWDG @ sysbus 0x50003000
+    lsiFrequency: 32000
+    lsiFrequencyIsMeasured: false
+    rcc: rcc
+    kernelClockAvailable: false
+    hardwareStart: false
+    secureAlias: true
+    preinit:
+        include @peripherals/STMCAL_STM32U5Watchdogs.cs
+    IRQ -> nvic@27
+    ResetRequest -> watchdogSystemReset@0
+
+iwdgNS: STMCAL.STM32U5_IWDG @ sysbus 0x40003000
+    secureAlias: false
+    sharedWatchdog: iwdgS
+
+wwdgS: STMCAL.STM32U5_WWDG @ sysbus 0x50002C00
+    rcc: rcc
+    clockEnabled: false
+    hardwareStart: false
+    secureAlias: true
+    IRQ -> nvic@0
+    ResetRequest -> watchdogSystemReset@1
+
+wwdgNS: STMCAL.STM32U5_WWDG @ sysbus 0x40002C00
+    secureAlias: false
+    sharedWatchdog: wwdgS
+
+watchdogSystemReset: STMCAL.STM32U5_WatchdogSystemResetController @ none
+
+// U575 CRC uses Renode's WBA-series CRC engine for writable INIT/POL, all four
+// POLYSIZE/REV_IN modes, REV_OUT and byte/halfword/word DR feeds. The minimal
+// adapter fixes only Renode 1.16.1's non-storing WithTag implementation of the
+// U575 32-bit IDR. One engine backs both security aliases. It exposes Reset()
+// but no RCC GPIO; reset is routed through the physical reset fabric above.
+// CRCClockEnable is a
+// live diagnostic GPIO; the stock engine cannot suppress bus transactions
+// while CRCEN is clear, an explicit regression-locked clock-gating boundary.
+crc: STMCAL.STM32U5_CRC @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40023000; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50023000; size: 0x400 }
+    }
+    preinit:
+        include @peripherals/STMCAL_STM32U5CRC.cs
+
+// One physical CORDIC engine backs both TrustZone aliases. Its ten public
+// fixed-point functions use an integer datapath and PRECISION consumes the
+// documented number of live HCLK cycles. The private rounding points and AHB
+// blocking latency remain explicit non-cycle-accurate boundaries.
+cordic: STMCAL.STM32U5_CORDIC @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40021000; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50021000; size: 0x400 }
+    }
+    clockProvider: rcc
+    clockEnabled: false
+    preinit:
+        include @peripherals/STMCAL_STM32U5CORDIC.cs
+    IRQ -> nvic@123
+    DMAReadRequest -> gpdma1@101
+    DMAWriteRequest -> gpdma1@102
+
+// U575 DCACHE1 is a 4-KiB, two-way cache whose register aliases share one
+// physical state. Register security/privilege comes from live GTZC1 CFGR3
+// bit7 and violations latch TZIC1 SR3 bit7. A cacheable external-memory target
+// attaches through STM32U5_DCACHEPort; this board currently has no parallel
+// external RAM, while the standalone/integration regression attaches a real
+// SystemBus backing target and verifies fills, evictions and writebacks.
+dcacheS: STMCAL.STM32U5_DCACHE @ sysbus 0x50031400
+    secureAlias: true
+    privilegedAccess: true
+    clockEnabled: false
+    clockProvider: rcc
+    accessController: tzsc1S
+    violationController: tzic1S
+    preinit:
+        include @peripherals/STMCAL_STM32U5DCACHE.cs
+    IRQ -> nvic@111
+
+dcacheNS: STMCAL.STM32U5_DCACHE @ sysbus 0x40031400
+    secureAlias: false
+    privilegedAccess: true
+    sharedDcache: dcacheS
+
+// One physical HASH accelerator backs both TrustZone aliases. Normal
+// MD5/SHA-1/SHA-224/SHA-256 input crosses the real DIN/STR register path and
+// completes on the live RCC HCLK domain. HASHEN gates bus access, IRQ 96 is
+// the exact U575 SVD line, and HASH_IN uses GPDMA1 request 89. HASHRST is
+// intentionally routed only through ResetFabric at the Secure address.
+hash: STMCAL.STM32U5_HASH @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x420C0400; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x520C0400; size: 0x400 }
+    }
+    clockProvider: rcc
+    clockEnabled: false
+    preinit:
+        include @peripherals/STMCAL_STM32U5HASH.cs
+    IRQ -> nvic@96
+    DMARequest -> gpdma1@89
+
+// RNG conditioning runs on live HCLK while its entropy sampler consumes the
+// independently selected RCC_CCIPR2.RNGSEL source. Four-word FIFO readiness
+// follows RM0456 section 48.5 virtual-cycle equations; the actual analog noise
+// source is explicitly substituted with Renode's deterministic PRNG and is
+// never advertised as physical entropy or whole-chip cycle accuracy.
+rng: STMCAL.STM32U5_RNG @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x420C0800; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x520C0800; size: 0x400 }
+    }
+    clockProvider: rcc
+    clockEnabled: false
+    preinit:
+        include @peripherals/STMCAL_STM32U5RNG.cs
+    IRQ -> nvic@94
+
+// One physical SPI state machine backs each secure/non-secure alias. The U5
+// model is based on Renode's STM32WBA/H7 transaction abstraction but corrects
+// U575 reset/MASTER semantics and SPI3's limited FIFO/data/TSIZE contract.
+// RCC APB gate/reset GPIOs above are exact-level inputs; GPDMA request IDs are
+// the STM32U5 HAL/CMSIS values. Board SPI slaves can attach through the normal
+// ISPIPeripheral container instead of a fabricated RX register response.
+spi1: STMCAL.STM32U5_SPI @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40013000; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50013000; size: 0x400 }
+    }
+    spiNumber: 1
+    clockEnabled: false
+    preinit:
+        include @peripherals/STMCAL_STM32U5SPI.cs
+    IRQ -> nvic@59
+    RxDMARequest -> gpdma1@6
+    TxDMARequest -> gpdma1@7
+
+spi2: STMCAL.STM32U5_SPI @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40003800; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50003800; size: 0x400 }
+    }
+    spiNumber: 2
+    clockEnabled: false
+    IRQ -> nvic@60
+    RxDMARequest -> gpdma1@8
+    TxDMARequest -> gpdma1@9
+
+spi3: STMCAL.STM32U5_SPI @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x46002000; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x56002000; size: 0x400 }
+    }
+    spiNumber: 3
+    clockEnabled: false
+    IRQ -> nvic@99
+    RxDMARequest -> gpdma1@10 | lpdma1S@2
+    TxDMARequest -> gpdma1@11 | lpdma1S@3
+
+// One transaction-level controller state machine backs each I2C S/NS alias.
+// RCC APB gates are exact register-level inputs and physical resets arrive
+// only through ResetFabric at the Secure address (there is no duplicate reset
+// GPIO connection). Event/error IRQ numbers come from the U575 SVD; GPDMA
+// selectors 12..23 come from stm32u5xx_hal_dma.h. II2CPeripheral has no
+// SCL/SDA-edge or analog timing channel, so this remains behavioral-partial
+// and explicitly non-cycle-accurate despite using real attached-target calls.
+i2c1: STMCAL.STM32U5_I2C @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40005400; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50005400; size: 0x400 }
+    }
+    i2cNumber: 1
+    clockEnabled: false
+    preinit:
+        include @peripherals/STMCAL_STM32U5I2C.cs
+    EventIRQ -> nvic@55
+    ErrorIRQ -> nvic@56
+    RxDMARequest -> gpdma1@12
+    TxDMARequest -> gpdma1@13
+    EventDMARequest -> gpdma1@14
+
+i2c2: STMCAL.STM32U5_I2C @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40005800; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50005800; size: 0x400 }
+    }
+    i2cNumber: 2
+    clockEnabled: false
+    EventIRQ -> nvic@57
+    ErrorIRQ -> nvic@58
+    RxDMARequest -> gpdma1@15
+    TxDMARequest -> gpdma1@16
+    EventDMARequest -> gpdma1@17
+
+i2c3: STMCAL.STM32U5_I2C @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x46002800; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x56002800; size: 0x400 }
+    }
+    i2cNumber: 3
+    clockEnabled: false
+    EventIRQ -> nvic@88
+    ErrorIRQ -> nvic@89
+    RxDMARequest -> gpdma1@18 | lpdma1S@4
+    TxDMARequest -> gpdma1@19 | lpdma1S@5
+    EventDMARequest -> gpdma1@20 | lpdma1S@6
+
+i2c4: STMCAL.STM32U5_I2C @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40008400; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50008400; size: 0x400 }
+    }
+    i2cNumber: 4
+    clockEnabled: false
+    ErrorIRQ -> nvic@100
+    EventIRQ -> nvic@101
+    RxDMARequest -> gpdma1@21
+    TxDMARequest -> gpdma1@22
+    EventDMARequest -> gpdma1@23
+
+// Each pair of bus frontends reaches one physical low-power timer. RCC pushes
+// the independently selected kernel clock and the APB register-interface
+// clock through a typed provider, while the ENR bit remains a distinct gate
+// input and ResetFabric owns the RSTR path. LPTIM1/3 drive both their GPDMA
+// selectors and the exact low-power DMA request inputs 11..16.
+lptim1S: STMCAL.STM32U5_LPTIM @ sysbus 0x56004400
+    timerNumber: 1
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    preinit:
+        include @peripherals/STMCAL_STM32U5LPTIM.cs
+    IRQ -> nvic@67
+    Capture1DMA -> gpdma1@105 | lpdma1S@11
+    Capture2DMA -> gpdma1@106 | lpdma1S@12
+    UpdateDMA -> gpdma1@107 | lpdma1S@13
+
+lptim1NS: STMCAL.STM32U5_LPTIM @ sysbus 0x46004400
+    timerNumber: 1
+    secureAlias: false
+    sharedTimer: lptim1S
+
+lptim2S: STMCAL.STM32U5_LPTIM @ sysbus 0x50009400
+    timerNumber: 2
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    IRQ -> nvic@68
+    Capture1DMA -> gpdma1@108
+    Capture2DMA -> gpdma1@109
+    UpdateDMA -> gpdma1@110
+
+lptim2NS: STMCAL.STM32U5_LPTIM @ sysbus 0x40009400
+    timerNumber: 2
+    secureAlias: false
+    sharedTimer: lptim2S
+
+lptim3S: STMCAL.STM32U5_LPTIM @ sysbus 0x56004800
+    timerNumber: 3
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    IRQ -> nvic@98
+    Capture1DMA -> gpdma1@111 | lpdma1S@14
+    Capture2DMA -> gpdma1@112 | lpdma1S@15
+    UpdateDMA -> gpdma1@113 | lpdma1S@16
+
+lptim3NS: STMCAL.STM32U5_LPTIM @ sysbus 0x46004800
+    timerNumber: 3
+    secureAlias: false
+    sharedTimer: lptim3S
+
+lptim4S: STMCAL.STM32U5_LPTIM @ sysbus 0x56004C00
+    timerNumber: 4
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    IRQ -> nvic@110
+
+lptim4NS: STMCAL.STM32U5_LPTIM @ sysbus 0x46004C00
+    timerNumber: 4
+    secureAlias: false
+    sharedTimer: lptim4S
+
+// One state machine represents each physical timer. The S/NS frontends share
+// counter, preload, status and interrupt state; attribution remains the job of
+// the GTZC/bus path. RCC enable/reset GPIOs above timestamp gate transitions,
+// while the strongly typed clockProvider link pushes SYSCLK/HPRE/PPRE changes
+// at the same virtual-time boundary. Timer reads never poll RCC or advance
+// counters.
+tim1S: STMCAL.STM32U5_Timer @ sysbus 0x50012C00
+    timerNumber: 1
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    preinit:
+        include @peripherals/STMCAL_STM32U5Timer.cs
+    BreakIRQ -> nvic@41
+    UpdateIRQ -> nvic@42
+    TriggerCommutationIRQ -> nvic@43
+    CaptureCompareIRQ -> nvic@44
+
+tim1NS: STMCAL.STM32U5_Timer @ sysbus 0x40012C00
+    timerNumber: 1
+    secureAlias: false
+    sharedTimer: tim1S
+
+tim2S: STMCAL.STM32U5_Timer @ sysbus 0x50000000
+    timerNumber: 2
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    IRQ -> nvic@45
+
+tim2NS: STMCAL.STM32U5_Timer @ sysbus 0x40000000
+    timerNumber: 2
+    secureAlias: false
+    sharedTimer: tim2S
+
+tim3S: STMCAL.STM32U5_Timer @ sysbus 0x50000400
+    timerNumber: 3
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    IRQ -> nvic@46
+
+tim3NS: STMCAL.STM32U5_Timer @ sysbus 0x40000400
+    timerNumber: 3
+    secureAlias: false
+    sharedTimer: tim3S
+
+tim4S: STMCAL.STM32U5_Timer @ sysbus 0x50000800
+    timerNumber: 4
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    IRQ -> nvic@47
+
+tim4NS: STMCAL.STM32U5_Timer @ sysbus 0x40000800
+    timerNumber: 4
+    secureAlias: false
+    sharedTimer: tim4S
+
+tim5S: STMCAL.STM32U5_Timer @ sysbus 0x50000C00
+    timerNumber: 5
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    IRQ -> nvic@48
+
+tim5NS: STMCAL.STM32U5_Timer @ sysbus 0x40000C00
+    timerNumber: 5
+    secureAlias: false
+    sharedTimer: tim5S
+
+tim6S: STMCAL.STM32U5_Timer @ sysbus 0x50001000
+    timerNumber: 6
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    IRQ -> nvic@49
+
+tim6NS: STMCAL.STM32U5_Timer @ sysbus 0x40001000
+    timerNumber: 6
+    secureAlias: false
+    sharedTimer: tim6S
+
+tim7S: STMCAL.STM32U5_Timer @ sysbus 0x50001400
+    timerNumber: 7
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    IRQ -> nvic@50
+
+tim7NS: STMCAL.STM32U5_Timer @ sysbus 0x40001400
+    timerNumber: 7
+    secureAlias: false
+    sharedTimer: tim7S
+
+tim8S: STMCAL.STM32U5_Timer @ sysbus 0x50013400
+    timerNumber: 8
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    BreakIRQ -> nvic@51
+    UpdateIRQ -> nvic@52
+    TriggerCommutationIRQ -> nvic@53
+    CaptureCompareIRQ -> nvic@54
+
+tim8NS: STMCAL.STM32U5_Timer @ sysbus 0x40013400
+    timerNumber: 8
+    secureAlias: false
+    sharedTimer: tim8S
+
+tim15S: STMCAL.STM32U5_Timer @ sysbus 0x50014000
+    timerNumber: 15
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    IRQ -> nvic@69
+
+tim15NS: STMCAL.STM32U5_Timer @ sysbus 0x40014000
+    timerNumber: 15
+    secureAlias: false
+    sharedTimer: tim15S
+
+tim16S: STMCAL.STM32U5_Timer @ sysbus 0x50014400
+    timerNumber: 16
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    IRQ -> nvic@70
+
+tim16NS: STMCAL.STM32U5_Timer @ sysbus 0x40014400
+    timerNumber: 16
+    secureAlias: false
+    sharedTimer: tim16S
+
+tim17S: STMCAL.STM32U5_Timer @ sysbus 0x50014800
+    timerNumber: 17
+    clockProvider: rcc
+    clockEnabled: false
+    secureAlias: true
+    IRQ -> nvic@71
+
+tim17NS: STMCAL.STM32U5_Timer @ sysbus 0x40014800
+    timerNumber: 17
+    secureAlias: false
+    sharedTimer: tim17S
+
+// The S/NS register aliases retain independent lock/status/control state while
+// programming the same physical array. Their level IRQs are the U575 FLASH
+// nonsecure and secure interrupt lines respectively.
+flashNS: STMCAL.STM32U5_FlashRegisters @ sysbus 0x40022000
+    flash: flash
+    secureAlias: false
+    IRQ -> nvic@6
+
+flashS: STMCAL.STM32U5_FlashRegisters @ sysbus 0x50022000
+    flash: flash
+    secureAlias: true
+    IRQ -> nvic@7
+
+icache: STMCAL.STM32U5_ICACHE @ {
+        sysbus new Bus.BusPointRegistration { address: 0x40030400 };
+        sysbus new Bus.BusPointRegistration { address: 0x50030400 }
+    }
+    -> nvic@107
+
+exti: STMCAL.STM32U5_EXTI @ {
+        sysbus new Bus.BusPointRegistration { address: 0x46022000 };
+        sysbus new Bus.BusPointRegistration { address: 0x56022000 }
+    }
+    IRQ0 -> nvic@11
+    IRQ1 -> nvic@12
+    IRQ2 -> nvic@13
+    IRQ3 -> nvic@14
+    IRQ4 -> nvic@15
+    IRQ5 -> nvic@16
+    IRQ6 -> nvic@17
+    IRQ7 -> nvic@18
+    IRQ8 -> nvic@19
+    IRQ9 -> nvic@20
+    IRQ10 -> nvic@21
+    IRQ11 -> nvic@22
+    IRQ12 -> nvic@23
+    IRQ13 -> nvic@24
+    IRQ14 -> nvic@25
+    IRQ15 -> nvic@26
+
+gpioPortA: STMCAL.GPIOPortA @ {
+        sysbus new Bus.BusPointRegistration { address: 0x42020000 };
+        sysbus new Bus.BusPointRegistration { address: 0x52020000 }
+    }
+    preinit:
+        include @peripherals/STMCAL_GPIOPort.cs
+
+gpioPortB: STMCAL.GPIOPortB @ {
+        sysbus new Bus.BusPointRegistration { address: 0x42020400 };
+        sysbus new Bus.BusPointRegistration { address: 0x52020400 }
+    }
+
+gpioPortC: STMCAL.GPIOPortC @ {
+        sysbus new Bus.BusPointRegistration { address: 0x42020800 };
+        sysbus new Bus.BusPointRegistration { address: 0x52020800 }
+    }
+
+gpioPortD: STMCAL.GPIOPortD @ {
+        sysbus new Bus.BusPointRegistration { address: 0x42020C00 };
+        sysbus new Bus.BusPointRegistration { address: 0x52020C00 }
+    }
+
+gpioPortE: STMCAL.GPIOPortE @ {
+        sysbus new Bus.BusPointRegistration { address: 0x42021000 };
+        sysbus new Bus.BusPointRegistration { address: 0x52021000 }
+    }
+
+gpioPortF: STMCAL.GPIOPortF @ {
+        sysbus new Bus.BusPointRegistration { address: 0x42021400 };
+        sysbus new Bus.BusPointRegistration { address: 0x52021400 }
+    }
+
+gpioPortG: STMCAL.GPIOPortG @ {
+        sysbus new Bus.BusPointRegistration { address: 0x42021800 };
+        sysbus new Bus.BusPointRegistration { address: 0x52021800 }
+    }
+
+gpioPortH: STMCAL.GPIOPortH @ {
+        sysbus new Bus.BusPointRegistration { address: 0x42021C00 };
+        sysbus new Bus.BusPointRegistration { address: 0x52021C00 }
+    }
+
+gpioPortI: STMCAL.GPIOPortI @ {
+        sysbus new Bus.BusPointRegistration { address: 0x42022000 };
+        sysbus new Bus.BusPointRegistration { address: 0x52022000 }
+    }
+
+// ADC1 and the ADC12 common block share one physical state across the S/NS
+// aliases. Conversion events are scheduled in virtual time from the live RCC
+// kernel clock; PWR analog-supply and PA1 analog-mode conditions are checked
+// instead of supplying the application with a fabricated fixed ADC clock.
+adc12Common: STMCAL.STM32U5_ADC12Common @ {
+        sysbus new Bus.BusPointRegistration { address: 0x42028300 };
+        sysbus new Bus.BusPointRegistration { address: 0x52028300 }
+    }
+    preinit:
+        include @peripherals/STMCAL_STM32U5ADC.cs
+
+adc1: STMCAL.STM32U5_ADC1 @ {
+        sysbus new Bus.BusPointRegistration { address: 0x42028000 };
+        sysbus new Bus.BusPointRegistration { address: 0x52028000 }
+    }
+    common: adc12Common
+    rcc: rcc
+    pwr: pwr
+    gpioA: gpioPortA
+    referenceVoltageMicrovolts: 3300000
+    hclkFrequency: 160000000
+    sysclkFrequency: 160000000
+    hseFrequency: 25000000
+    hsi16Frequency: 16000000
+    msikFrequency: 4000000
+    IRQ -> nvic@37
+
+// GPDMA1 is one physical 16-channel controller with shared secure/non-secure
+// register views. Its transfers use the system bus; USART3_RX drives request
+// selector 28 through a real modeled handshake below.
+gpdma1: STMCAL.STM32U5_GPDMA1 @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40020000; size: 0x1000 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50020000; size: 0x1000 }
+    }
+    preinit:
+        include @peripherals/STMCAL_STM32U5GPDMA.cs
+    IRQ0 -> nvic@29
+    IRQ1 -> nvic@30
+    IRQ2 -> nvic@31
+    IRQ3 -> nvic@32
+    IRQ4 -> nvic@33
+    IRQ5 -> nvic@34
+    IRQ6 -> nvic@35
+    IRQ7 -> nvic@36
+    IRQ8 -> nvic@80
+    IRQ9 -> nvic@81
+    IRQ10 -> nvic@82
+    IRQ11 -> nvic@83
+    IRQ12 -> nvic@84
+    IRQ13 -> nvic@85
+    IRQ14 -> nvic@86
+    IRQ15 -> nvic@87
+
+// LPDMA1 is a distinct four-channel SmartRun bus master in the SRAM4/low-
+// power domain. Two TrustZone frontends share one physical state; accepted
+// direct singles cross SystemBus and consume the public two-HCLK minimum.
+// Linked-list, trigger, autonomous Stop and concurrent-arbitration paths are
+// rejected with counters until their public-observable behavior is modeled.
+lpdma1S: STMCAL.STM32U5_LPDMA1 @ sysbus 0x56025000
+    secureAlias: true
+    privilegedAccess: true
+    clockEnabled: false
+    trustZoneEnabled: true
+    clockProvider: rcc
+    preinit:
+        include @peripherals/STMCAL_STM32U5LPDMA.cs
+    IRQ0 -> nvic@114
+    IRQ1 -> nvic@115
+    IRQ2 -> nvic@116
+    IRQ3 -> nvic@117
+
+lpdma1NS: STMCAL.STM32U5_LPDMA1 @ sysbus 0x46025000
+    secureAlias: false
+    privilegedAccess: true
+    sharedDma: lpdma1S
+
+// The board's W25Q128 is a distinct non-volatile device behind OCTOSPI1. The
+// controller validates live RCC/OCTOSPIM/GPIO routing and serializes commands
+// into virtual-time frames; host image loading remains separate from guest SPI.
+w25q128: STMCAL.STM32U5_W25Q128
+    preinit:
+        include @peripherals/STMCAL_STM32U5OCTOSPI.cs
+
+octospi1: STMCAL.STM32U5_OCTOSPI1 @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x420D1400; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x520D1400; size: 0x400 }
+    }
+    flash: w25q128
+    rcc: rcc
+    ospim: oCTOSPIM
+    gpioA: gpioPortA
+    gpioB: gpioPortB
+    sysclkFrequency: 160000000
+    msikFrequency: 4000000
+    pll1qFrequency: 0
+    pll2qFrequency: 0
+    IRQ -> nvic@76
+    DMARequest -> gpdma1@40
+
+usart1: STMCAL.STM32U5_USART @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40013800; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50013800; size: 0x400 }
+    }
+    preinit:
+        include @peripherals/STMCAL_STM32U5USART.cs
+    IRQ -> nvic@61
+
+usart2: STMCAL.STM32U5_USART @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40004400; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50004400; size: 0x400 }
+    }
+    IRQ -> nvic@62
+
+usart3: STMCAL.STM32U5_USART @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40004800; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50004800; size: 0x400 }
+    }
+    DMARequest -> gpdma1@28
+    IRQ -> nvic@63
+
+uart4: STMCAL.STM32U5_USART @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40004C00; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50004C00; size: 0x400 }
+    }
+    IRQ -> nvic@64
+
+uart5: STMCAL.STM32U5_USART @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40005000; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50005000; size: 0x400 }
+    }
+    IRQ -> nvic@65
+
+lpuart1: STMCAL.STM32U5_USART @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x46002400; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x56002400; size: 0x400 }
+    }
+    lowPower: true
+    DMARequest -> lpdma1S@0
+    IRQ -> nvic@66

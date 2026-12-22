@@ -1,0 +1,200 @@
+:name: STM32U575 I2C1/I2C2/I2C3/I2C4 behavioral-partial regression
+:description: Verify U5 masks, shared aliases, real II2CPeripheral transfers, IRQ/DMA, W1C, NACK, reload and RCC inputs.
+
+mach create "stm32u575-i2c-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_i2c_test.repl
+
+# U575 reset values and physical-object sharing behind S/NS aliases.
+i2c1 Size
+i2c1 GetI2CNumber
+i2c1 HasRegisteredTarget 0x52
+i2c1 HasRegisteredTarget 0x2AA
+i2c1 HasRegisteredTarget 0x7E
+sysbus ReadDoubleWord 0x40005400
+sysbus ReadDoubleWord 0x50005404
+sysbus ReadDoubleWord 0x40005418
+sysbus ReadDoubleWord 0x5000542C
+# CR1 bit13 is reserved in the U575 SVD/RM0456 even though some generic STM32
+# headers name it SWRST. U5-only FMP/ADDRACLR/STOPFACLR remain writable.
+sysbus WriteDoubleWord 0x40005400 0xC1002000
+sysbus ReadDoubleWord 0x50005400
+sysbus WriteDoubleWord 0x50005404 0xFFFFFFFF
+sysbus ReadDoubleWord 0x40005404
+sysbus WriteDoubleWord 0x50005410 0xFFFFFFFF
+sysbus ReadDoubleWord 0x40005410
+sysbus WriteDoubleWord 0x40005408 0xFFFFFFFF
+sysbus ReadDoubleWord 0x50005408
+sysbus WriteDoubleWord 0x5000540C 0xFFFFFFFF
+sysbus ReadDoubleWord 0x4000540C
+sysbus WriteDoubleWord 0x40005414 0xFFFFFFFF
+sysbus ReadDoubleWord 0x50005414
+sysbus WriteDoubleWord 0x5000542C 0xFFFFFFFF
+sysbus ReadDoubleWord 0x4000542C
+
+# A 7-bit, three-byte AUTOEND controller write. TXIS drives both the event
+# interrupt and TX DMA request. EchoI2CDevice receives the bytes through the
+# real II2CPeripheral.Write call; no test script fills RXDR.
+i2c1 Reset
+sysbus WriteDoubleWord 0x50005400 0x00004033
+sysbus WriteDoubleWord 0x40005404 0x020320A4
+sysbus ReadDoubleWord 0x50005418
+i2c1 EventIRQ
+i2c1 TxDMARequest
+sysbus WriteDoubleWord 0x40005428 0x11
+sysbus WriteDoubleWord 0x50005428 0x22
+sysbus WriteDoubleWord 0x40005428 0x33
+sysbus ReadDoubleWord 0x50005418
+i2c1 EventIRQ
+i2c1 TxDMARequest
+i2c1 GetStartCount
+i2c1 GetStopCount
+i2c1 GetTransferredByteCount
+i2c1 GetUntimedAddressPhaseCount
+i2c1 GetUntimedDataByteCount
+
+# Read the same bytes back from EchoI2CDevice. RXNE drives event IRQ/RX DMA,
+# and only reading RXDR advances the one-byte hardware buffer abstraction.
+sysbus WriteDoubleWord 0x4000541C 0x00000020
+sysbus WriteDoubleWord 0x50005400 0x00008025
+sysbus WriteDoubleWord 0x40005404 0x020324A4
+sysbus ReadDoubleWord 0x50005418
+i2c1 EventIRQ
+i2c1 RxDMARequest
+sysbus ReadDoubleWord 0x40005424
+sysbus ReadDoubleWord 0x50005424
+sysbus ReadDoubleWord 0x40005424
+sysbus ReadDoubleWord 0x50005418
+i2c1 RxDMARequest
+i2c1 GetTransferredByteCount
+
+# RELOAD keeps BUSY set and raises TCR. TCRDMAEN raises the event-control DMA
+# request; a non-zero NBYTES rewrite resumes the same II2CPeripheral read.
+i2c1 Reset
+i2c1.read7 EnqueueResponseByte 0xA1
+i2c1.read7 EnqueueResponseByte 0xB2
+i2c1.read7 EnqueueResponseByte 0xC3
+i2c1.read7 EnqueueResponseByte 0xD4
+sysbus WriteDoubleWord 0x4000542C 0x00000080
+sysbus WriteDoubleWord 0x50005400 0x00000045
+sysbus WriteDoubleWord 0x40005404 0x01022466
+sysbus ReadDoubleWord 0x50005424
+sysbus ReadDoubleWord 0x40005424
+sysbus ReadDoubleWord 0x50005418
+i2c1 EventIRQ
+i2c1 EventDMARequest
+i2c1 GetRemainingBytes
+sysbus WriteDoubleWord 0x50005404 0x02020466
+i2c1 EventDMARequest
+sysbus ReadDoubleWord 0x40005424
+sysbus ReadDoubleWord 0x50005424
+sysbus ReadDoubleWord 0x40005418
+i2c1 EventDMARequest
+
+# A 10-bit address is looked up as the full SADD[9:0], not as SADD[7:1].
+i2c1 Reset
+sysbus WriteDoubleWord 0x40005400 0x00000021
+sysbus WriteDoubleWord 0x50005404 0x02022AAA
+sysbus WriteDoubleWord 0x40005428 0x5A
+sysbus WriteDoubleWord 0x50005428 0xC3
+i2c1 GetCurrentTargetAddress
+i2c1 GetStartCount
+i2c1 GetStopCount
+i2c1 GetTransferredByteCount
+sysbus WriteDoubleWord 0x4000541C 0x00000020
+sysbus WriteDoubleWord 0x50005400 0x00000005
+sysbus WriteDoubleWord 0x40005404 0x02022EAA
+sysbus ReadDoubleWord 0x50005424
+sysbus ReadDoubleWord 0x40005424
+sysbus ReadDoubleWord 0x50005418
+
+# Software-end mode raises TC and keeps BUSY. TCDMAEN drives the event-control
+# DMA request until an explicit STOP command clears TC and ends the transfer.
+i2c1 Reset
+sysbus WriteDoubleWord 0x4000542C 0x00000040
+sysbus WriteDoubleWord 0x50005400 0x00000041
+sysbus WriteDoubleWord 0x40005404 0x000120A4
+sysbus WriteDoubleWord 0x50005428 0x77
+sysbus ReadDoubleWord 0x40005418
+i2c1 EventIRQ
+i2c1 EventDMARequest
+sysbus WriteDoubleWord 0x50005404 0x00004000
+sysbus ReadDoubleWord 0x40005418
+i2c1 EventIRQ
+i2c1 EventDMARequest
+
+# A TC-bound repeated START performs the common combined write/read sequence
+# without inserting FinishTransmission (STOP) between its two address phases.
+i2c1 Reset
+sysbus WriteDoubleWord 0x40005400 0x00000001
+sysbus WriteDoubleWord 0x50005404 0x000120A4
+sysbus WriteDoubleWord 0x40005428 0xAB
+sysbus WriteDoubleWord 0x50005404 0x020124A4
+sysbus ReadDoubleWord 0x40005424
+i2c1 GetStartCount
+i2c1 GetStopCount
+sysbus ReadDoubleWord 0x50005418
+
+# An unregistered address produces the real controller address-NACK path:
+# NACKF+STOPF, NACK/STOP event IRQ, no BUSY, and W1C clearing through ICR.
+i2c1 Reset
+sysbus WriteDoubleWord 0x50005400 0x00000031
+sysbus WriteDoubleWord 0x40005404 0x020120FC
+sysbus ReadDoubleWord 0x50005418
+i2c1 EventIRQ
+i2c1 GetNackCount
+i2c1 GetStopCount
+sysbus WriteDoubleWord 0x4000541C 0x00000030
+sysbus ReadDoubleWord 0x50005418
+i2c1 EventIRQ
+
+# BERR and ARLO originate at explicit external protocol-detector inputs. ERRIE
+# selects the separate error IRQ and ICR bits are W1C.
+i2c1 Reset
+sysbus WriteDoubleWord 0x40005400 0x00000081
+i2c1 OnGPIO 2 true
+i2c1 OnGPIO 2 false
+sysbus ReadDoubleWord 0x50005418
+i2c1 ErrorIRQ
+i2c1 GetBusErrorCount
+sysbus WriteDoubleWord 0x4000541C 0x00000100
+i2c1 ErrorIRQ
+i2c1 OnGPIO 3 true
+i2c1 OnGPIO 3 false
+sysbus ReadDoubleWord 0x50005418
+i2c1 ErrorIRQ
+i2c1 GetArbitrationLostCount
+sysbus WriteDoubleWord 0x4000541C 0x00000200
+i2c1 ErrorIRQ
+
+# Clock gating suppresses accesses while preserving state. Reset is dominant,
+# clears the shared physical state and is held until input 1 is released.
+i2c1 Reset
+sysbus WriteDoubleWord 0x50005410 0xF0123456
+i2c1 OnGPIO 0 false
+sysbus ReadDoubleWord 0x40005410
+sysbus WriteDoubleWord 0x50005410 0x00000000
+i2c1 GetClockGatedAccessCount
+i2c1 EventIRQ
+i2c1 OnGPIO 0 true
+sysbus ReadDoubleWord 0x40005410
+i2c1 OnGPIO 1 true
+sysbus ReadDoubleWord 0x50005418
+sysbus WriteDoubleWord 0x40005410 0xF0ABCDEF
+i2c1 OnGPIO 1 false
+sysbus ReadDoubleWord 0x50005410
+i2c1 GetResetAsserted
+
+# The four U575 instances use the same model but distinct physical state and
+# the documented APB1/APB3 secure/non-secure address pairs.
+i2c2 GetI2CNumber
+i2c3 GetI2CNumber
+i2c4 GetI2CNumber
+sysbus WriteDoubleWord 0x50005810 0xF0000052
+sysbus ReadDoubleWord 0x40005810
+sysbus WriteDoubleWord 0x56002810 0xF0000033
+sysbus ReadDoubleWord 0x46002810
+sysbus WriteDoubleWord 0x40008410 0xF0000044
+sysbus ReadDoubleWord 0x50008410
+i2c1 IsCycleAccurate
+i2c1 GetUnsupportedFeatureUseCount
+quit

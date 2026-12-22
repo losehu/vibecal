@@ -1,0 +1,300 @@
+:name: STM32U575 RAMCFG behavioral-partial regression
+:description: Exact registers, S/NS and privilege policy, virtual-HCLK real-SystemBus erase, ECC IRQ/NMI flags and explicit unsupported boundaries.
+
+mach create "stm32u575-ramcfg-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_ramcfg_test.repl
+
+# Exact U575 construction, bases, IRQ/RCC wiring and reset values.
+ramcfgS Size
+ramcfgS ExpectedNonSecureBase
+ramcfgS ExpectedSecureBase
+ramcfgS ProductionIrqNumber
+ramcfgS RccResetOffset
+ramcfgS RccResetMask
+ramcfgS RccEnableOffset
+ramcfgS RccEnableMask
+ramcfgS RccSleepEnableOffset
+ramcfgS RccSleepEnableMask
+ramcfgS ClockEnableInput
+ramcfgS ResetInput
+ramcfgS SecureAttributionInput
+ramcfgS PrivilegedAttributionInput
+hclkProvider HasConsumer
+ramcfgS GetHClockFrequency
+ramcfgS GetMemorySize 1
+ramcfgS GetMemorySize 2
+ramcfgS GetMemorySize 3
+ramcfgS GetMemorySize 4
+ramcfgS GetMemorySize 5
+ramcfgS GetMemoryNonSecureBase 1
+ramcfgS GetMemoryNonSecureBase 2
+ramcfgS GetMemoryNonSecureBase 3
+ramcfgS GetMemoryNonSecureBase 4
+ramcfgS GetMemoryNonSecureBase 5
+ramcfgS GetMemorySecureBase 1
+ramcfgS GetMemorySecureBase 2
+ramcfgS GetMemorySecureBase 3
+ramcfgS GetMemorySecureBase 4
+ramcfgS GetMemorySecureBase 5
+sysbus ReadDoubleWord 0x50026000
+sysbus ReadDoubleWord 0x40026008
+sysbus ReadDoubleWord 0x50026040
+sysbus ReadDoubleWord 0x40026044
+sysbus ReadDoubleWord 0x50026048
+sysbus ReadDoubleWord 0x40026080
+sysbus ReadDoubleWord 0x500260C0
+sysbus ReadDoubleWord 0x40026100
+ramcfgS IRQ
+ramcfgS NMI
+
+# Exact masks, shared aliases, reserved RAZ/WI, ECCE lock and key sequences.
+sysbus WriteDoubleWord 0x50026040 0xFFFFFFFF
+sysbus ReadDoubleWord 0x40026040
+ramcfgS GetReservedBitWriteCount
+sysbus WriteDoubleWord 0x40026040 0x00000010
+sysbus ReadDoubleWord 0x50026040
+ramcfgS GetEccLockedWriteCount
+sysbus WriteDoubleWord 0x50026064 0x000000AE
+sysbus WriteDoubleWord 0x40026064 0x00000074
+sysbus WriteDoubleWord 0x50026040 0x00000010
+sysbus ReadDoubleWord 0x40026040
+ramcfgS GetEccKeyFailureCount
+sysbus WriteDoubleWord 0x50026064 0x000000AE
+sysbus WriteDoubleWord 0x40026064 0x00000075
+sysbus WriteDoubleWord 0x50026040 0x00000010
+sysbus ReadDoubleWord 0x40026040
+sysbus WriteDoubleWord 0x50026058 0x80000001
+sysbus WriteDoubleWord 0x40026058 0x00000002
+sysbus WriteDoubleWord 0x50026058 0x00000000
+sysbus WriteDoubleWord 0x4002605C 0x80000001
+sysbus ReadDoubleWord 0x50026058
+sysbus ReadDoubleWord 0x4002605C
+ramcfgS IsSram2PageWriteProtected 0
+ramcfgS IsSram2PageWriteProtected 31
+ramcfgS IsSram2PageWriteProtected 32
+ramcfgS IsSram2PageWriteProtected 63
+ramcfgS IsSram2WriteAllowed 0x20030000
+ramcfgS IsSram2WriteAllowed 0x30030400
+ramcfgS IsSram2WriteAllowed 0x20030800
+sysbus ReadDoubleWord 0x50026004
+sysbus WriteDoubleWord 0x40026004 0xFFFFFFFF
+sysbus ReadDoubleWord 0x50026004
+ramcfgS GetUnsupportedRegisterAccessCount
+
+# ECC flags are hardware post-decoder events, not guest injection registers.
+# ES0499: flags always set; addresses latch only with ALE and matching IE/NMI.
+ramcfgS Reset
+sysbus WriteDoubleWord 0x50026040 0x00000011
+ramcfgS ReportSingleEccDetection 2 0x20031234
+sysbus ReadDoubleWord 0x40026048
+sysbus ReadDoubleWord 0x5002604C
+ramcfgS IRQ
+sysbus WriteDoubleWord 0x40026054 1
+sysbus WriteDoubleWord 0x50026044 1
+ramcfgS ReportSingleEccDetection 2 0x20032344
+sysbus ReadDoubleWord 0x40026048
+sysbus ReadDoubleWord 0x5002604C
+ramcfgS IRQ
+sysbus WriteDoubleWord 0x50026054 1
+ramcfgS IRQ
+sysbus WriteDoubleWord 0x40026044 2
+ramcfgS ReportDoubleEccDetection 2 0x20033444
+sysbus ReadDoubleWord 0x50026048
+sysbus ReadDoubleWord 0x40026050
+ramcfgS IRQ
+ramcfgS NMI
+sysbus WriteDoubleWord 0x50026054 2
+sysbus WriteDoubleWord 0x40026044 8
+ramcfgS ReportDoubleEccDetection 2 0x20034554
+sysbus ReadDoubleWord 0x50026050
+ramcfgS IRQ
+ramcfgS NMI
+sysbus WriteDoubleWord 0x50026044 0
+sysbus ReadDoubleWord 0x40026044
+ramcfgS GetSetOnlyLockViolationCount
+sysbus WriteDoubleWord 0x40026054 2
+ramcfgS NMI
+
+# SRAM1/4 have no RAMCFG ECC; SRAM3/BKPSRAM do.  Repeated pending flags
+# suppress a second detection as documented.
+ramcfgS ReportSingleEccDetection 1 0x20000000
+sysbus WriteDoubleWord 0x50026080 0x11
+sysbus WriteDoubleWord 0x40026084 1
+ramcfgS ReportSingleEccDetection 3 0x20045678
+ramcfgS ReportSingleEccDetection 3 0x2004567C
+sysbus ReadDoubleWord 0x50026088
+sysbus ReadDoubleWord 0x4002608C
+sysbus WriteDoubleWord 0x50026100 0x11
+sysbus WriteDoubleWord 0x40026104 3
+ramcfgS ReportDoubleEccDetection 5 0x40036410
+sysbus ReadDoubleWord 0x50026108
+sysbus ReadDoubleWord 0x40026110
+ramcfgS GetAcceptedExternalEccEventCount
+ramcfgS GetRejectedEccEventCount
+ramcfgS GetRepeatedEccFlagSuppressCount
+
+# Erase key is one-shot.  SRAM4's 4096-cycle operation proves exact boundary,
+# real SystemBus clearing, clock-gate pause, and live typed-HCLK retiming.
+ramcfgS Reset
+sysbus WriteDoubleWord 0x28000000 0x11223344
+sysbus WriteDoubleWord 0x38002000 0x55667788
+sysbus WriteDoubleWord 0x28003FFC 0x99AABBCC
+sysbus WriteDoubleWord 0x500260C0 0x00000100
+sysbus ReadDoubleWord 0x400260C8
+ramcfgS GetEraseLockedWriteCount
+sysbus WriteDoubleWord 0x500260E8 0xCA
+sysbus WriteDoubleWord 0x400260E8 0x52
+sysbus WriteDoubleWord 0x500260C0 0x100
+ramcfgS GetEraseKeyFailureCount
+sysbus WriteDoubleWord 0x500260E8 0xCA
+sysbus WriteDoubleWord 0x400260E8 0x53
+sysbus WriteDoubleWord 0x500260C0 0x100
+sysbus ReadDoubleWord 0x400260C0
+sysbus ReadDoubleWord 0x500260C8
+ramcfgS IsEraseBusy 4
+ramcfgS GetScheduledEraseHClockCycles 4
+emulation RunFor "0.002"
+ramcfgS OnGPIO 0 false
+emulation RunFor "0.010"
+sysbus ReadDoubleWord 0x28000000
+ramcfgS IsEraseBusy 4
+ramcfgS OnGPIO 0 true
+hclkProvider SetFrequency 2000000
+ramcfgS GetHClockFrequency
+emulation RunFor "0.001047999"
+sysbus ReadDoubleWord 0x38000000
+ramcfgS IsEraseBusy 4
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x28000000
+sysbus ReadDoubleWord 0x38002000
+sysbus ReadDoubleWord 0x28003FFC
+sysbus ReadDoubleWord 0x400260C0
+sysbus ReadDoubleWord 0x500260C8
+ramcfgS IsEraseBusy 4
+ramcfgS GetCompletedEraseCount
+ramcfgS GetSystemBusEraseByteCount
+ramcfgS GetTotalScheduledEraseHClockCycles
+
+# BKPSRAM is 512 cycles at 2 MHz and aliases the real same 2-Kbyte object.
+sysbus WriteDoubleWord 0x50036400 0xDEADBEEF
+sysbus WriteDoubleWord 0x40036BFC 0xCAFEBABE
+sysbus WriteDoubleWord 0x50026128 0xCA
+sysbus WriteDoubleWord 0x40026128 0x53
+sysbus WriteDoubleWord 0x50026100 0x100
+ramcfgS GetScheduledEraseHClockCycles 5
+emulation RunFor "0.000255999"
+sysbus ReadDoubleWord 0x40036400
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x40036400
+sysbus ReadDoubleWord 0x50036BFC
+ramcfgS GetCompletedEraseCount
+ramcfgS GetSystemBusEraseByteCount
+
+# SRAM1, SRAM2 and SRAM3 use their exact U575 capacities and therefore their
+# exact public cycle counts.  Probe both ends of every real mapped array.
+sysbus WriteDoubleWord 0x20000000 0x11111111
+sysbus WriteDoubleWord 0x3002FFFC 0x22222222
+sysbus WriteDoubleWord 0x50026028 0xCA
+sysbus WriteDoubleWord 0x40026028 0x53
+sysbus WriteDoubleWord 0x50026000 0x100
+ramcfgS GetScheduledEraseHClockCycles 1
+emulation RunFor "0.024575999"
+sysbus ReadDoubleWord 0x20000000
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x20000000
+sysbus ReadDoubleWord 0x3002FFFC
+
+sysbus WriteDoubleWord 0x30030000 0x33333333
+sysbus WriteDoubleWord 0x2003FFFC 0x44444444
+sysbus WriteDoubleWord 0x50026068 0xCA
+sysbus WriteDoubleWord 0x40026068 0x53
+sysbus WriteDoubleWord 0x50026040 0x100
+ramcfgS GetScheduledEraseHClockCycles 2
+emulation RunFor "0.008191999"
+sysbus ReadDoubleWord 0x20030000
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x30030000
+sysbus ReadDoubleWord 0x2003FFFC
+
+sysbus WriteDoubleWord 0x20040000 0x55555555
+sysbus WriteDoubleWord 0x300BFFFC 0x66666666
+sysbus WriteDoubleWord 0x500260A8 0xCA
+sysbus WriteDoubleWord 0x400260A8 0x53
+sysbus WriteDoubleWord 0x50026080 0x100
+ramcfgS GetScheduledEraseHClockCycles 3
+emulation RunFor "0.065535999"
+sysbus ReadDoubleWord 0x30040000
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x20040000
+sysbus ReadDoubleWord 0x300BFFFC
+ramcfgS GetCompletedEraseCount
+ramcfgS GetSystemBusEraseByteCount
+ramcfgS GetTotalScheduledEraseHClockCycles
+
+# Start another mapped SRAM1 erase, reject undocumented concurrent
+# arbitration, then assert held reset. Reset cancels the erase, preserves the
+# target data, and blocks both aliases for the full asserted level.
+sysbus WriteDoubleWord 0x20000000 0xA5A5A5A5
+sysbus WriteDoubleWord 0x50026028 0xCA
+sysbus WriteDoubleWord 0x40026028 0x53
+sysbus WriteDoubleWord 0x50026000 0x100
+sysbus WriteDoubleWord 0x50026068 0xCA
+sysbus WriteDoubleWord 0x40026068 0x53
+sysbus WriteDoubleWord 0x50026040 0x100
+ramcfgS GetConcurrentEraseRejectCount
+emulation RunFor "0.000001"
+ramcfgS OnGPIO 1 true
+ramcfgS GetResetAsserted
+sysbus ReadDoubleWord 0x40026000
+sysbus WriteDoubleWord 0x50026000 0x70000
+sysbus ReadDoubleWord 0x50026000
+ramcfgS GetClockGatedAccessCount
+ramcfgS OnGPIO 1 false
+ramcfgS GetResetAsserted
+sysbus ReadDoubleWord 0x40026000
+sysbus ReadDoubleWord 0x30000000
+
+# Peripheral-level GTZC attribution: NS secure violations signal illegal
+# access; unprivileged violations are silent RAZ/WI.  Secure privileged access
+# still reaches the same physical state.
+ramcfgS SetSecureOnly true
+sysbus WriteDoubleWord 0x40026000 0x70000
+sysbus ReadDoubleWord 0x40026000
+ramcfgS GetSecurityViolationCount
+ramcfgS SetSecureOnly false
+ramcfgS SetPrivilegedOnly true
+sysbus WriteDoubleWord 0x10000000 0x70000
+sysbus ReadDoubleWord 0x10000000
+ramcfgS GetPrivilegeViolationCount
+sysbus WriteDoubleWord 0x50026000 0x70000
+sysbus ReadDoubleWord 0x40026000
+ramcfgS SetPrivilegedOnly false
+
+# Every non-public boundary is refused and counted; no memory or flag changes.
+ramcfgS RejectUnknownEccCodewordInjection 2 0x20030000 1
+ramcfgS RejectParityFault 1 0x20000000
+ramcfgS RejectPvtTimingRequest 900 125
+ramcfgS RejectConcurrentEraseArbitrationRequest
+ramcfgS GetUnknownEccCodewordRejectCount
+ramcfgS GetParityFaultRejectCount
+ramcfgS GetPvtTimingRejectCount
+ramcfgS GetArbitrationModelRejectCount
+ramcfgS SupportsSoftwareErase
+ramcfgS SupportsEccStatusAndInterrupts
+ramcfgS SupportsRamcfgParity
+ramcfgS SupportsAutomaticEccCodewordDetection
+ramcfgS EnforcesSram2WritesInMappedMemoryBackend
+ramcfgS UsesSystemBusForErase
+ramcfgS UsesVirtualTime
+ramcfgS IsPublicEraseDurationCycleAccurate
+ramcfgS IsCycleAccurate
+ramcfgS GetFidelityStatus
+ramcfgS GetEraseTimingModel
+ramcfgS GetEccBoundary
+
+# Invalid U575 M6 window and unknown signal are explicit, deterministic RAZ/WI.
+sysbus ReadDoubleWord 0x50026140
+sysbus WriteDoubleWord 0x40026140 0xFFFFFFFF
+ramcfgS OnGPIO 4 true
+ramcfgS GetUnsupportedRegisterAccessCount
+ramcfgS GetUnsupportedSignalCount

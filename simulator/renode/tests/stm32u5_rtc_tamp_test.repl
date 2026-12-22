@@ -1,0 +1,56 @@
+// Standalone STM32U575 RTC/TAMP single physical backup domain.
+// A deliberately small 256 Hz RTCCLK makes every raw edge exactly 3.90625 ms
+// while retaining the U575 reset prescaler relationship (128 * 2 = 256).
+
+testRcc: STMCAL.Tests.STM32U5_BackupDomainClockTestProvider @ none
+    selectedSource: 1
+    effectiveRtcClockFrequency: 256
+    pclk3Frequency: 1000000
+    rtcEnabled: true
+    rtcApbClockEnabled: true
+    backupDomainResetAsserted: false
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ClockInterfaces.cs
+        include @STMCAL_STM32U5RTCTAMPTestProvider.cs
+
+backup: STMCAL.STM32U5_BackupDomain @ none
+    kernelClockFrequency: 256
+    apbClockFrequency: 1000000
+    clockEnabled: true
+    apbClockEnabled: true
+    clockSource: 1
+    dbpWriteEnabled: false
+    activeTamperPrescalerExtensionSupported: false
+    clockProvider: testRcc
+    preinit:
+        include @../peripherals/STMCAL_STM32U5RTCTAMP.cs
+
+rtcS: STMCAL.STM32U5_RTC @ sysbus 0x56007800
+    domain: backup
+    secureAlias: true
+    privilegedAccess: true
+
+rtcNS: STMCAL.STM32U5_RTC @ sysbus 0x46007800
+    domain: backup
+    secureAlias: false
+    privilegedAccess: true
+
+rtcNSUnpriv: STMCAL.STM32U5_RTC @ sysbus 0x46008800
+    domain: backup
+    secureAlias: false
+    privilegedAccess: false
+
+tampS: STMCAL.STM32U5_TAMP @ sysbus 0x56007C00
+    domain: backup
+    secureAlias: true
+    privilegedAccess: true
+
+tampNS: STMCAL.STM32U5_TAMP @ sysbus 0x46007C00
+    domain: backup
+    secureAlias: false
+    privilegedAccess: true
+
+tampNSUnpriv: STMCAL.STM32U5_TAMP @ sysbus 0x46008C00
+    domain: backup
+    secureAlias: false
+    privilegedAccess: false

@@ -1,0 +1,11 @@
+// Standalone STM32U575 CORDIC with one physical state behind S/NS aliases.
+
+cordic: STMCAL.STM32U5_CORDIC @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40021000; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50021000; size: 0x400 }
+    }
+    hclkFrequency: 1000000
+    clockEnabled: true
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ClockInterfaces.cs
+        include @../peripherals/STMCAL_STM32U5CORDIC.cs

@@ -1,0 +1,10 @@
+:name: STM32U575 ADC4 behavioral-partial regression
+:description: Verify ADC4 exact register aliases and compile the cycle-domain model.
+
+mach create "stm32u575-adc4-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_adc4_test.repl
+adc4S Size
+sysbus ReadDoubleWord 0x56021000
+adc4S GetFidelityStatus
+adc4S GetTimingStatus
+quit

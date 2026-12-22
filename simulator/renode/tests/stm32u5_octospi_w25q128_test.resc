@@ -1,0 +1,162 @@
+:name: STM32U575 OCTOSPI1 + W25Q128 public-boundary regression
+:description: Exercise dual aliases, HAL-style indirect commands, serial timing, WEL/WIP, ID, program/read/erase, W1C, IRQ and DMA request without a CPU.
+
+mach create "stm32u575-octospi-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_octospi_w25q128_test.repl
+
+# MSP-equivalent board path: GPIOA/B and OCTOSPIM interface gates, OCTOSPI1
+# gate, OCTOSPIM port 1 routing, and AF10/AF3 pin muxes.
+sysbus WriteDoubleWord 0x46020C8C 0x00200003
+sysbus WriteDoubleWord 0x46020C90 0x00000010
+sysbus WriteDoubleWord 0x420C4004 0x00010101
+sysbus WriteDoubleWord 0x42020000 0x0000A280
+sysbus WriteDoubleWord 0x42020020 0xAA03A000
+sysbus WriteDoubleWord 0x42020400 0x0000000A
+sysbus WriteDoubleWord 0x42020420 0x000000AA
+
+# Reset values and one physical register file behind both security aliases.
+sysbus ReadDoubleWord 0x420D1400
+sysbus ReadDoubleWord 0x520D1400
+sysbus WriteDoubleWord 0x420D1408 0x01170108
+sysbus WriteDoubleWord 0x420D140C 0x00000000
+sysbus WriteDoubleWord 0x420D1400 0x00020001
+sysbus ReadDoubleWord 0x520D1408
+sysbus ReadDoubleWord 0x520D1400
+
+# Write Enable is an 8-clock command: 1 us at 8 MHz. TCF drives the level IRQ
+# until FCR.CTCF is written; BUSY must not clear one nanosecond early.
+sysbus WriteDoubleWord 0x420D1500 0x00000001
+sysbus WriteDoubleWord 0x420D1510 0x00000006
+emulation RunFor "0.000000999"
+sysbus ReadDoubleWord 0x420D1420
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x520D1420
+octospi1 IRQ
+sysbus WriteDoubleWord 0x520D1424 0x00000002
+octospi1 IRQ
+
+# Reset is accepted only as consecutive 66h/99h frames. Each opcode consumes
+# 1 us; the external part then rejects commands for the public tRST=30 us.
+sysbus WriteDoubleWord 0x420D1510 0x00000066
+emulation RunFor "0.000001"
+sysbus WriteDoubleWord 0x420D1424 0x00000002
+sysbus WriteDoubleWord 0x420D1510 0x00000099
+emulation RunFor "0.000001"
+emulation RunFor "0.000030"
+sysbus WriteDoubleWord 0x420D1424 0x00000002
+
+# JEDEC read: HAL first configures the common command in indirect-write mode,
+# then selects indirect-read and re-writes IR to trigger it. 8+24 data clocks
+# make the three-byte response visible at exactly 4 us.
+sysbus WriteDoubleWord 0x420D1400 0x00000001
+sysbus WriteDoubleWord 0x420D1440 0x00000002
+sysbus WriteDoubleWord 0x420D1500 0x01000001
+sysbus WriteDoubleWord 0x420D1510 0x0000009F
+sysbus WriteDoubleWord 0x420D1400 0x10000001
+sysbus WriteDoubleWord 0x420D1510 0x0000009F
+emulation RunFor "0.000003999"
+sysbus ReadDoubleWord 0x420D1420
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x520D1420
+sysbus ReadByte 0x420D1450
+sysbus ReadByte 0x520D1450
+sysbus ReadByte 0x420D1450
+sysbus ReadDoubleWord 0x420D1420
+sysbus WriteDoubleWord 0x420D1424 0x00000002
+
+# Page Program four bytes at 0x100. WREN takes 1 us and the complete
+# instruction/address/data frame takes 8 us. The part then stays WIP for the
+# deterministic public-typical default tPP=700 us.
+sysbus WriteDoubleWord 0x420D1400 0x00000001
+sysbus WriteDoubleWord 0x420D1500 0x00000001
+sysbus WriteDoubleWord 0x420D1510 0x00000006
+emulation RunFor "0.000001"
+sysbus WriteDoubleWord 0x420D1424 0x00000002
+sysbus WriteDoubleWord 0x420D1440 0x00000003
+sysbus WriteDoubleWord 0x420D1500 0x01002101
+sysbus WriteDoubleWord 0x420D1510 0x00000002
+sysbus WriteDoubleWord 0x420D1448 0x00000100
+sysbus WriteByte 0x420D1450 0x11
+sysbus WriteByte 0x420D1450 0x22
+sysbus WriteByte 0x420D1450 0x33
+sysbus WriteByte 0x420D1450 0x44
+emulation RunFor "0.000007999"
+sysbus ReadDoubleWord 0x420D1420
+emulation RunFor "0.000000001"
+sysbus ReadDoubleWord 0x420D1420
+sysbus WriteDoubleWord 0x420D1424 0x00000002
+
+# At tPP-1 us, a two-microsecond status frame is sampled at tPP-1 us and still
+# reports BUSY. One more microsecond completes the program; the next poll is 0.
+emulation RunFor "0.000697"
+sysbus WriteDoubleWord 0x420D1440 0x00000000
+sysbus WriteDoubleWord 0x420D1500 0x01000001
+sysbus WriteDoubleWord 0x420D1510 0x00000005
+sysbus WriteDoubleWord 0x420D1400 0x10000001
+sysbus WriteDoubleWord 0x420D1510 0x00000005
+emulation RunFor "0.000002"
+sysbus ReadByte 0x420D1450
+sysbus WriteDoubleWord 0x420D1424 0x00000002
+emulation RunFor "0.000001"
+sysbus WriteDoubleWord 0x420D1400 0x00000001
+sysbus WriteDoubleWord 0x420D1500 0x01000001
+sysbus WriteDoubleWord 0x420D1510 0x00000005
+sysbus WriteDoubleWord 0x420D1400 0x10000001
+sysbus WriteDoubleWord 0x420D1510 0x00000005
+emulation RunFor "0.000002"
+sysbus ReadByte 0x420D1450
+sysbus WriteDoubleWord 0x420D1424 0x00000002
+
+# Ordinary read proves the NOR mutation traveled through WREN + Page Program,
+# not through a monitor-side array injection.
+sysbus WriteDoubleWord 0x420D1400 0x00000001
+sysbus WriteDoubleWord 0x420D1440 0x00000003
+sysbus WriteDoubleWord 0x420D1500 0x01002101
+sysbus WriteDoubleWord 0x420D1510 0x00000003
+sysbus WriteDoubleWord 0x420D1448 0x00000100
+sysbus WriteDoubleWord 0x420D1400 0x10000001
+sysbus WriteDoubleWord 0x420D1448 0x00000100
+emulation RunFor "0.000008"
+sysbus ReadDoubleWord 0x520D1450
+sysbus WriteDoubleWord 0x420D1424 0x00000002
+
+# WREN + 20h starts 4-KiB erase after a four-microsecond serial frame. A status
+# sample at tSE-1 us is BUSY; one more microsecond reaches the 45-ms default.
+sysbus WriteDoubleWord 0x420D1400 0x00000001
+sysbus WriteDoubleWord 0x420D1500 0x00000001
+sysbus WriteDoubleWord 0x420D1510 0x00000006
+emulation RunFor "0.000001"
+sysbus WriteDoubleWord 0x420D1424 0x00000002
+sysbus WriteDoubleWord 0x420D1500 0x00002101
+sysbus WriteDoubleWord 0x420D1510 0x00000020
+sysbus WriteDoubleWord 0x420D1448 0x00000100
+emulation RunFor "0.000004"
+sysbus WriteDoubleWord 0x420D1424 0x00000002
+emulation RunFor "0.044997"
+sysbus WriteDoubleWord 0x420D1440 0x00000000
+sysbus WriteDoubleWord 0x420D1500 0x01000001
+sysbus WriteDoubleWord 0x420D1510 0x00000005
+sysbus WriteDoubleWord 0x420D1400 0x10000001
+sysbus WriteDoubleWord 0x420D1510 0x00000005
+emulation RunFor "0.000002"
+sysbus ReadByte 0x420D1450
+sysbus WriteDoubleWord 0x420D1424 0x00000002
+emulation RunFor "0.000001"
+
+# Read erased data and exercise TC IRQ + DMA request level on the same indirect
+# read. Both deassert only through their actual causes: DR drain and FCR W1C.
+sysbus WriteDoubleWord 0x420D1400 0x00020005
+sysbus WriteDoubleWord 0x420D1440 0x00000003
+sysbus WriteDoubleWord 0x420D1500 0x01002101
+sysbus WriteDoubleWord 0x420D1510 0x0000000B
+sysbus WriteDoubleWord 0x420D1508 0x00000008
+sysbus WriteDoubleWord 0x420D1448 0x00000100
+sysbus WriteDoubleWord 0x420D1400 0x10020005
+sysbus WriteDoubleWord 0x420D1448 0x00000100
+emulation RunFor "0.000009"
+octospi1 IRQ
+octospi1 DMARequest
+sysbus ReadDoubleWord 0x420D1450
+octospi1 DMARequest
+sysbus WriteDoubleWord 0x420D1424 0x00000002
+octospi1 IRQ

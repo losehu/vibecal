@@ -1,0 +1,111 @@
+:name: STM32U575 RNG virtual-time regression
+mach create "stm32u575-rng-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_rng_test.repl
+
+# RM0456 Rev 7 reset values (the vendor SVD incorrectly reports CR as zero).
+sysbus ReadDoubleWord 0x420C0800
+sysbus ReadDoubleWord 0x520C080C
+sysbus ReadDoubleWord 0x520C0810
+rng GetPendingWordCount
+rng IRQ
+
+# Enable with interrupt. Table 463 evaluates to 6427 HCLK cycles at
+# HCLK=160 MHz/RNGCLK=48 MHz; register polling does not make data ready.
+sysbus WriteDoubleWord 0x520C0800 0x00800D0C
+rng GetScheduledHClockCycles
+sysbus ReadDoubleWord 0x420C0804
+rng IRQ
+# RCC gating pauses, rather than consumes or restarts, the remaining 4827
+# HCLK cycles after exactly 1600 cycles have elapsed.
+emulation RunFor "0.000010"
+rng SetClockEnabled false
+rng GetClockEnabled
+emulation RunFor "0.000100"
+rng SetClockEnabled true
+rng GetClockEnabled
+rng GetScheduledHClockCycles
+emulation RunFor "0.000030"
+sysbus ReadDoubleWord 0x520C0804
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x420C0804
+rng IRQ
+rng GetPendingWordCount
+
+# Four real FIFO reads drain one conditioning result. Capture the words so
+# the Python oracle can assert nonzero values without fixing entropy bytes.
+sysbus ReadDoubleWord 0x420C0808
+sysbus ReadDoubleWord 0x520C0808
+sysbus ReadDoubleWord 0x420C0808
+sysbus ReadDoubleWord 0x520C0804
+sysbus ReadDoubleWord 0x520C0808
+sysbus ReadDoubleWord 0x420C0804
+rng IRQ
+rng GetScheduledHClockCycles
+rng GetPendingWordCount
+emulation RunFor "0.000005"
+sysbus ReadDoubleWord 0x420C0804
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x420C0804
+rng GetGeneratedBatchCount
+rng GetGeneratedWordCount
+
+# Disabling RNGEN leaves the current four words readable but suppresses IRQ
+# and prevents another refill after they have been consumed.
+sysbus WriteDoubleWord 0x420C0800 0x00800D08
+rng IRQ
+sysbus ReadDoubleWord 0x420C0804
+sysbus ReadDoubleWord 0x420C0808
+sysbus ReadDoubleWord 0x420C0808
+sysbus ReadDoubleWord 0x420C0808
+sysbus ReadDoubleWord 0x420C0808
+sysbus ReadDoubleWord 0x420C0804
+emulation RunFor "0.000010"
+sysbus ReadDoubleWord 0x420C0804
+rng GetPendingWordCount
+
+# NSCR/HTCR accept writes only while CONDRST=1 and before CONFIGLOCK.
+sysbus WriteDoubleWord 0x520C080C 0x00012345
+sysbus WriteDoubleWord 0x520C0810 0x0000AAC7
+sysbus ReadDoubleWord 0x420C080C
+sysbus ReadDoubleWord 0x420C0810
+sysbus WriteDoubleWord 0x420C0800 0x40800D00
+sysbus WriteDoubleWord 0x520C080C 0x00012345
+sysbus WriteDoubleWord 0x520C0810 0x0000AAC7
+sysbus ReadDoubleWord 0x420C080C
+sysbus ReadDoubleWord 0x420C0810
+sysbus WriteDoubleWord 0x420C0800 0xC0800D00
+sysbus WriteDoubleWord 0x420C080C 0x00000001
+sysbus WriteDoubleWord 0x420C0810 0xDEADBEEF
+sysbus ReadDoubleWord 0x520C0800
+sysbus ReadDoubleWord 0x520C080C
+sysbus ReadDoubleWord 0x520C0810
+
+# RCC-style asserted reset blocks the bus; deassertion exposes reset values.
+rng SetReset true
+rng GetResetAsserted
+sysbus ReadDoubleWord 0x420C0800
+rng SetReset false
+rng GetResetAsserted
+sysbus ReadDoubleWord 0x520C0800
+
+# Incoming RNGCLK below HCLK/32 raises CECS+CEIS and the enabled IRQ. CED=1
+# suppresses both current and sticky clock-error status.
+rng SetClockFrequencies 160000000 4000000
+sysbus WriteDoubleWord 0x420C0800 0x00800D0C
+sysbus ReadDoubleWord 0x520C0804
+rng IRQ
+sysbus WriteDoubleWord 0x420C0800 0x40800D2C
+sysbus ReadDoubleWord 0x520C0804
+rng IRQ
+
+# AHB clock gating returns zero and does not mutate the register file.
+rng SetClockEnabled false
+rng GetClockEnabled
+sysbus ReadDoubleWord 0x420C0800
+rng GetClockGatedAccessCount
+rng SetClockEnabled true
+rng GetClockEnabled
+sysbus ReadDoubleWord 0x520C0800
+rng GetAnalogEntropySubstitutionCount
+rng GetUnsupportedAccessCount
+quit

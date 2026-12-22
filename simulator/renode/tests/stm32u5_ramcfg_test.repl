@@ -1,0 +1,64 @@
+// Standalone STM32U575 RAMCFG platform.  Each physical SRAM object is mapped
+// at its Secure and Non-secure aliases.  RAMCFG erases through SystemBus at
+// the Non-secure alias, so reads at both aliases prove shared physical state.
+
+hclkProvider: STMCAL.Tests.STM32U5_HClockTestProvider @ sysbus 0x10001000
+    frequency: 1000000
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ClockInterfaces.cs
+        include @STMCAL_STM32U5RAMCFGTestProvider.cs
+
+sram1: Memory.MappedMemory @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x20000000; size: 0x30000 };
+        sysbus new Bus.BusRangeRegistration { address: 0x30000000; size: 0x30000 }
+    }
+    size: 0x30000
+
+sram2: Memory.MappedMemory @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x20030000; size: 0x10000 };
+        sysbus new Bus.BusRangeRegistration { address: 0x30030000; size: 0x10000 }
+    }
+    size: 0x10000
+
+sram3: Memory.MappedMemory @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x20040000; size: 0x80000 };
+        sysbus new Bus.BusRangeRegistration { address: 0x30040000; size: 0x80000 }
+    }
+    size: 0x80000
+
+sram4: Memory.MappedMemory @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x28000000; size: 0x04000 };
+        sysbus new Bus.BusRangeRegistration { address: 0x38000000; size: 0x04000 }
+    }
+    size: 0x04000
+
+backupSram: Memory.MappedMemory @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x40036400; size: 0x00800 };
+        sysbus new Bus.BusRangeRegistration { address: 0x50036400; size: 0x00800 }
+    }
+    size: 0x00800
+
+ramcfgS: STMCAL.STM32U5_RAMCFG @ sysbus 0x50026000
+    secureAlias: true
+    privilegedAccess: true
+    clockEnabled: true
+    secureOnly: false
+    privilegedOnly: false
+    sram2EccOption: false
+    sram3EccOption: false
+    backupSramEccOption: false
+    clockProvider: hclkProvider
+    preinit:
+        include @../peripherals/STMCAL_STM32U5RAMCFG.cs
+
+ramcfgNS: STMCAL.STM32U5_RAMCFG @ sysbus 0x40026000
+    secureAlias: false
+    privilegedAccess: true
+    sharedRamcfg: ramcfgS
+
+// Diagnostic-only frontend for GTZC privilege attribution.  It is outside
+// the U575 map and shares the same physical RAMCFG registers.
+ramcfgNSUnpriv: STMCAL.STM32U5_RAMCFG @ sysbus 0x10000000
+    secureAlias: false
+    privilegedAccess: false
+    sharedRamcfg: ramcfgS

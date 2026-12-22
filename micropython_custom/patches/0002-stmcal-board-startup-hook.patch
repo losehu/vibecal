@@ -1,0 +1,19 @@
+--- a/ports/stm32/main.c
++++ b/ports/stm32/main.c
+@@ -713,6 +713,16 @@
+     #if MICROPY_ENABLE_COMPILER
+     // Main script is finished, so now go into REPL mode.
+     // The REPL mode can change, or it can request a soft reset.
++    #ifdef MICROPY_BOARD_STARTUP_CODE
++    {
++        extern void MICROPY_BOARD_STARTUP_CODE(void);
++        static uint8_t startup_done;
++        if (!startup_done) {
++            startup_done = 1;
++            MICROPY_BOARD_STARTUP_CODE();
++        }
++    }
++    #endif
+     for (;;) {
+         if (pyexec_mode_kind == PYEXEC_MODE_RAW_REPL) {
+             if (pyexec_raw_repl() != 0) {

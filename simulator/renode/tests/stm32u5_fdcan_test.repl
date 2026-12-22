@@ -1,0 +1,39 @@
+// Standalone STM32U575 FDCAN1 platform.  Controller and Message RAM Secure /
+// Non-secure aliases share physical state.  The peer connects through a real
+// Renode CANHub in the .resc test.
+
+fdcanClock: STMCAL.Tests.STM32U5_FDCANClockTestProvider @ sysbus 0x10001000
+    kernelFrequency: 1000000
+    apbFrequency: 4000000
+    preinit:
+        include @../peripherals/STMCAL_STM32U5FDCAN.cs
+        include @STMCAL_STM32U5FDCANTestSupport.cs
+
+fdcanRamS: STMCAL.STM32U5_FDCANMessageRAM @ sysbus 0x5000AC00
+    secureAlias: true
+    privilegedAccess: true
+    clockEnabled: true
+
+fdcanRamNS: STMCAL.STM32U5_FDCANMessageRAM @ sysbus 0x4000AC00
+    secureAlias: false
+    privilegedAccess: true
+    sharedRam: fdcanRamS
+
+fdcan1S: STMCAL.STM32U5_FDCAN1 @ sysbus 0x5000A400
+    messageRam: fdcanRamS
+    secureAlias: true
+    privilegedAccess: true
+    clockEnabled: true
+    clockProvider: fdcanClock
+
+fdcan1NS: STMCAL.STM32U5_FDCAN1 @ sysbus 0x4000A400
+    secureAlias: false
+    privilegedAccess: true
+    sharedFdcan1: fdcan1S
+
+fdcan1NSUnpriv: STMCAL.STM32U5_FDCAN1 @ sysbus 0x10002000
+    secureAlias: false
+    privilegedAccess: false
+    sharedFdcan1: fdcan1S
+
+canPeer: STMCAL.Tests.STM32U5_CANTestPeer @ sysbus 0x10003000

@@ -1,0 +1,65 @@
+// Standalone STM32U575 LPTIM platform.
+//
+// Both APB and kernel clocks are 1 MHz, so AN4865's CDC completion latency is
+// exactly 7 us (2 APB + 3 kernel + 2 APB). There is no CPU and no firmware
+// state hook: all observations are driven by Renode virtual time.
+
+lptimClockProvider: STMCAL.STM32U5_LPTIMClockTestProvider @ sysbus 0x10000000
+    kernelClockFrequency: 1000000
+    apbClockFrequency: 1000000
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ClockInterfaces.cs
+        include @STMCAL_STM32U5LPTIMClockTestProvider.cs
+        include @../peripherals/STMCAL_STM32U5LPTIM.cs
+
+lptim1S: STMCAL.STM32U5_LPTIM @ sysbus 0x56004400
+    timerNumber: 1
+    kernelClockFrequency: 1000000
+    apbClockFrequency: 1000000
+    clockEnabled: true
+    secureAlias: true
+    clockProvider: lptimClockProvider
+
+lptim1NS: STMCAL.STM32U5_LPTIM @ sysbus 0x46004400
+    timerNumber: 1
+    secureAlias: false
+    sharedTimer: lptim1S
+
+lptim2S: STMCAL.STM32U5_LPTIM @ sysbus 0x50009400
+    timerNumber: 2
+    kernelClockFrequency: 1000000
+    apbClockFrequency: 1000000
+    clockEnabled: true
+    secureAlias: true
+    clockProvider: lptimClockProvider
+
+lptim2NS: STMCAL.STM32U5_LPTIM @ sysbus 0x40009400
+    timerNumber: 2
+    secureAlias: false
+    sharedTimer: lptim2S
+
+lptim3S: STMCAL.STM32U5_LPTIM @ sysbus 0x56004800
+    timerNumber: 3
+    kernelClockFrequency: 1000000
+    apbClockFrequency: 1000000
+    clockEnabled: true
+    secureAlias: true
+    clockProvider: lptimClockProvider
+
+lptim3NS: STMCAL.STM32U5_LPTIM @ sysbus 0x46004800
+    timerNumber: 3
+    secureAlias: false
+    sharedTimer: lptim3S
+
+lptim4S: STMCAL.STM32U5_LPTIM @ sysbus 0x56004C00
+    timerNumber: 4
+    kernelClockFrequency: 1000000
+    apbClockFrequency: 1000000
+    clockEnabled: true
+    secureAlias: true
+    clockProvider: lptimClockProvider
+
+lptim4NS: STMCAL.STM32U5_LPTIM @ sysbus 0x46004C00
+    timerNumber: 4
+    secureAlias: false
+    sharedTimer: lptim4S

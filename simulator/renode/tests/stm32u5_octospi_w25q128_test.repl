@@ -1,0 +1,32 @@
+// Standalone STM32U575 OCTOSPI1 + W25Q128 test platform.
+//
+// Small register memories stand in for RCC/OCTOSPIM/GPIOA/B so the regression
+// exercises the production dependency path and board-routing validation. The
+// script programs them with the exact settings emitted by the current MSP.
+
+rccState: Memory.MappedMemory @ sysbus 0x46020C00
+    size: 0x400
+
+ospimState: Memory.MappedMemory @ sysbus 0x420C4000
+    size: 0x400
+
+gpioAState: Memory.MappedMemory @ sysbus 0x42020000
+    size: 0x400
+
+gpioBState: Memory.MappedMemory @ sysbus 0x42020400
+    size: 0x400
+
+w25q128: STMCAL.STM32U5_W25Q128
+    preinit:
+        include @../peripherals/STMCAL_STM32U5OCTOSPI.cs
+
+octospi1: STMCAL.STM32U5_OCTOSPI1 @ {
+        sysbus 0x420D1400;
+        sysbus 0x520D1400
+    }
+    flash: w25q128
+    rcc: rccState
+    ospim: ospimState
+    gpioA: gpioAState
+    gpioB: gpioBState
+    sysclkFrequency: 8000000

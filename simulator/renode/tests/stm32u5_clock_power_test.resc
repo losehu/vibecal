@@ -1,0 +1,164 @@
+:name: STM32U575 RCC/PWR virtual-time boundary regression
+:description: Exercise S/NS aliases, read-inert timed ready states, HSI/HSE/PLL/SYSCLK, VOS/BOOST, ADC clock path and reset propagation without a CPU.
+
+mach create "stm32u575-clock-power-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_clock_power_test.repl
+
+# SVD reset values and one physical state behind both security aliases.
+sysbus ReadDoubleWord 0x4602080C
+sysbus ReadDoubleWord 0x5602080C
+sysbus ReadDoubleWord 0x4602083C
+sysbus ReadDoubleWord 0x46020C00
+sysbus ReadDoubleWord 0x56020C00
+sysbus ReadDoubleWord 0x46020C1C
+sysbus ReadDoubleWord 0x56020C20
+rcc GetSystemClockFrequency
+
+# HAL_PWREx_ControlVoltageScaling(VOS1): BOOST becomes ready at 10 us, the
+# request at 20 us, and ACTVOS at 25 us. Repeated polling reads do not move
+# virtual time or manufacture ready bits.
+sysbus WriteDoubleWord 0x5602080C 0x00070000
+sysbus ReadDoubleWord 0x4602080C
+sysbus ReadDoubleWord 0x5602080C
+sysbus ReadDoubleWord 0x4602080C
+sysbus ReadDoubleWord 0x5602080C
+emulation RunFor "0.000009"
+sysbus ReadDoubleWord 0x4602080C
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x5602080C
+emulation RunFor "0.000009"
+sysbus ReadDoubleWord 0x4602080C
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x5602080C
+emulation RunFor "0.000004"
+sysbus ReadDoubleWord 0x4602083C
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x5602083C
+pwr GetMaximumSupportedSystemClockFrequency
+
+# HAL_PWREx_EnableVddA writes SVMCR.ASV; the ADC-facing read uses the other
+# alias to prove that the control is shared rather than mirrored separately.
+sysbus WriteDoubleWord 0x56020810 0x40000000
+sysbus ReadDoubleWord 0x46020810
+
+# HSI16 ON -> RDY is a 5-us virtual-time event. CIER/CIFR/CICR also prove a
+# level interrupt and cross-alias W1C. Six reads before the boundary are inert.
+sysbus WriteDoubleWord 0x46020C50 0x00000048
+sysbus WriteDoubleWord 0x46020C00 0x00000135
+sysbus ReadDoubleWord 0x56020C00
+sysbus ReadDoubleWord 0x46020C00
+sysbus ReadDoubleWord 0x56020C00
+sysbus ReadDoubleWord 0x46020C00
+sysbus ReadDoubleWord 0x56020C00
+emulation RunFor "0.000004"
+sysbus ReadDoubleWord 0x46020C00
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x56020C00
+sysbus ReadDoubleWord 0x46020C54
+rcc IRQ
+sysbus WriteDoubleWord 0x56020C58 0x00000008
+sysbus ReadDoubleWord 0x46020C54
+rcc IRQ
+
+# HSE startup is board dependent; the model's named deterministic default is
+# 1000 us. The ready bit remains low at the preceding 1-us timer tick.
+sysbus WriteDoubleWord 0x56020C00 0x00010535
+sysbus ReadDoubleWord 0x46020C00
+emulation RunFor "0.000999"
+sysbus ReadDoubleWord 0x56020C00
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x46020C00
+
+# Current Secure firmware sequence: HSE=25 MHz, M=5, N=64, R=2. PLL1RDY
+# changes after the named 100-us lock approximation, not because it was read.
+sysbus WriteDoubleWord 0x46020C28 0x00000407
+sysbus WriteDoubleWord 0x56020C34 0x0101023F
+sysbus WriteDoubleWord 0x46020C00 0x01030535
+sysbus ReadDoubleWord 0x56020C00
+sysbus ReadDoubleWord 0x46020C00
+sysbus ReadDoubleWord 0x56020C00
+emulation RunFor "0.000099"
+sysbus ReadDoubleWord 0x46020C00
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x56020C00
+sysbus ReadDoubleWord 0x46020C54
+rcc IRQ
+sysbus WriteDoubleWord 0x56020C58 0x00000040
+sysbus ReadDoubleWord 0x46020C54
+rcc IRQ
+
+# HAL enables PLL1R only after lock. SW changes immediately; SWS changes at
+# the separate 1-us mux boundary. Derived SYSCLK is then 160 MHz.
+sysbus WriteDoubleWord 0x46020C28 0x00040407
+sysbus WriteDoubleWord 0x56020C1C 0x00000003
+sysbus ReadDoubleWord 0x46020C1C
+sysbus ReadDoubleWord 0x56020C1C
+sysbus ReadDoubleWord 0x46020C1C
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x46020C1C
+rcc GetSystemClockFrequency
+
+# AHB/APB prescalers are part of the derived tree, not inert RAM fields.
+sysbus WriteDoubleWord 0x56020C20 0x00006458
+sysbus WriteDoubleWord 0x46020C24 0x00000050
+sysbus ReadDoubleWord 0x46020C20
+sysbus ReadDoubleWord 0x56020C24
+rcc GetHClockFrequency
+rcc GetPClock1Frequency
+rcc GetPClock2Frequency
+rcc GetPClock3Frequency
+rcc GetTimerClockFrequency 2
+rcc GetTimerClockFrequency 1
+
+# Exact ADC MSP dependencies: GPIOA+ADC12 bus gates, ADCDACSEL=HSI and VDDA.
+# The derived ADC kernel clock is 16 MHz because HSI is genuinely ready.
+sysbus WriteDoubleWord 0x46020C8C 0xC0000401
+sysbus WriteDoubleWord 0x56020CE8 0x00004000
+sysbus ReadDoubleWord 0x56020C8C
+sysbus ReadDoubleWord 0x46020CE8
+rcc GetADCDACClockFrequency
+
+# Assert ADC12RST through the secure alias. The named line propagates Reset()
+# into a peripheral, then deasserts through the non-secure alias.
+sysbus WriteDoubleWord 0x20000000 0xA5A5A5A5
+sysbus ReadDoubleWord 0x20000000
+sysbus WriteDoubleWord 0x56020C64 0x00000400
+rcc ADC12Reset
+sysbus ReadDoubleWord 0x20000100
+sysbus ReadDoubleWord 0x46020C64
+sysbus ReadDoubleWord 0x20000000
+sysbus WriteDoubleWord 0x46020C64 0x00000000
+rcc ADC12Reset
+sysbus ReadDoubleWord 0x56020C64
+
+# A bootloader can branch directly to a second secure image without a device
+# reset. The generic STM32 SystemInit in that image starts with CR=MSISON and
+# CFGR1/2=0 even though SWS still reports PLL1. Hardware refuses to disable
+# PLL1 and its HSE input until the pending switch to ready MSIS completes. This
+# exact sequence used to make the model derive HCLK=0 and pass zero to Renode's
+# SysTick timer, terminating the process.
+sysbus WriteDoubleWord 0x56020C00 0x00000001
+sysbus ReadDoubleWord 0x46020C00
+sysbus ReadDoubleWord 0x56020C1C
+rcc GetSystemClockFrequency
+sysbus WriteDoubleWord 0x46020C1C 0x00000000
+sysbus WriteDoubleWord 0x56020C20 0x00000000
+sysbus WriteDoubleWord 0x46020C28 0x00000000
+sysbus ReadDoubleWord 0x56020C00
+sysbus ReadDoubleWord 0x46020C1C
+sysbus ReadDoubleWord 0x56020C28
+rcc GetSystemClockFrequency
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x46020C1C
+rcc GetSystemClockFrequency
+
+# Reserved accesses are explicit and counted instead of silently becoming RAM.
+sysbus ReadDoubleWord 0x46020C04
+rcc GetUnsupportedAccessCount
+sysbus ReadDoubleWord 0x56020898
+pwr GetUnsupportedAccessCount
+rcc GetInvalidClockConfigurationCount
+rcc GetPowerLimitViolationCount
+rcc GetUnsupportedResetBitWriteCount
+rcc GetUnsupportedBehaviorCount
+pwr GetUnsupportedBehaviorCount

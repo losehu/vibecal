@@ -1,0 +1,425 @@
+:name: STM32U575 LPDMA1 direct-transfer and rejection regression
+:description: Exercise the exact U575 LPDMA1 register map, shared S/NS state, real SystemBus direct transfers, virtual HCLK boundaries, requests, IRQs, security, suspension/abort and explicit unsupported-path rejection.
+
+mach create "stm32u575-lpdma-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_lpdma_test.repl
+
+# Exact-part topology and contract metadata.
+lpdma1S Size
+lpdma1S ChannelCount
+lpdma1S RequestCount
+lpdma1S HighestMappedRequest
+lpdma1S Lptim1UpdateRequest
+lpdma1S Lptim3UpdateRequest
+lpdma1S Channel0IrqNumber
+lpdma1S Channel1IrqNumber
+lpdma1S Channel2IrqNumber
+lpdma1S Channel3IrqNumber
+lpdma1S ExpectedNonSecureBase
+lpdma1S ExpectedSecureBase
+lpdma1S NonSecureSram4Base
+lpdma1S SecureSram4Base
+lpdma1S Sram4Size
+lpdma1S ChannelRegisterStride
+lpdma1S Transfer1RegisterMask
+lpdma1S Transfer2RegisterMask
+lpdma1S ControlRegisterMask
+lpdma1S EventFlagMask
+lpdma1S RccResetOffset
+lpdma1S RccResetMask
+lpdma1S RccEnableOffset
+lpdma1S RccEnableMask
+lpdma1S RccSleepEnableOffset
+lpdma1S RccSleepEnableMask
+lpdma1S RccAutonomousEnableOffset
+lpdma1S RccAutonomousEnableMask
+lpdma1S ClockEnableInput
+lpdma1S ResetInput
+lpdma1S HclkFrequency
+lpdma1S SecureAlias
+lpdma1NS SecureAlias
+lpdma1S PrivilegedAccess
+lpdma1UnprivilegedNS PrivilegedAccess
+lpdma1S TrustZoneEnabled
+lpdma1S TimingIsPartial
+lpdma1S TimingBoundary
+lpdma1S UnsupportedBoundary
+
+# SVD/CMSIS reset image, channel stride and writable masks.
+sysbus ReadDoubleWord 0x46025000
+sysbus ReadDoubleWord 0x56025004
+sysbus ReadDoubleWord 0x46025008
+sysbus ReadDoubleWord 0x4602500C
+sysbus ReadDoubleWord 0x56025010
+sysbus ReadDoubleWord 0x46025060
+sysbus ReadDoubleWord 0x560250E0
+sysbus ReadDoubleWord 0x46025160
+sysbus ReadDoubleWord 0x560251E0
+sysbus WriteDoubleWord 0x56025050 0xFFFFFFFF
+sysbus WriteDoubleWord 0x56025090 0xFFFFFFFF
+sysbus WriteDoubleWord 0x56025094 0xFFFFFFFF
+sysbus WriteDoubleWord 0x56025098 0xFFFFFFFF
+sysbus WriteDoubleWord 0x560250CC 0xFFFFFFFF
+sysbus ReadDoubleWord 0x46025050
+sysbus ReadDoubleWord 0x46025090
+sysbus ReadDoubleWord 0x46025094
+sysbus ReadDoubleWord 0x46025098
+sysbus ReadDoubleWord 0x460250CC
+sysbus WriteDoubleWord 0x46025098 0x00001234
+sysbus ReadDoubleWord 0x56025098
+lpdma1S Reset
+
+# Four-word software-request block.  One direct single is not visible before
+# two HCLKs; HTF/TCF and MISR/IRQ are level state, cleared only through FCR.
+sysbus WriteDoubleWord 0x28000000 0x11223344
+sysbus WriteDoubleWord 0x28000004 0x55667788
+sysbus WriteDoubleWord 0x28000008 0x99AABBCC
+sysbus WriteDoubleWord 0x2800000C 0xDDEEFF00
+sysbus WriteDoubleWord 0x56025090 0x000A000A
+sysbus WriteDoubleWord 0x56025094 0x00000200
+sysbus WriteDoubleWord 0x56025098 0x00000010
+sysbus WriteDoubleWord 0x5602509C 0x28000000
+sysbus WriteDoubleWord 0x560250A0 0x28000100
+sysbus WriteDoubleWord 0x56025064 0x00000701
+sysbus ReadDoubleWord 0x28000100
+sysbus ReadDoubleWord 0x56025060
+sysbus ReadDoubleWord 0x56025064
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x28000100
+sysbus ReadDoubleWord 0x56025098
+emulation RunFor "0.000001"
+sysbus ReadDoubleWord 0x28000100
+sysbus ReadDoubleWord 0x56025098
+sysbus ReadDoubleWord 0x56025060
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x28000104
+sysbus ReadDoubleWord 0x56025098
+sysbus ReadDoubleWord 0x46025060
+lpdma1S IRQ0
+sysbus ReadDoubleWord 0x4602500C
+sysbus WriteDoubleWord 0x4602505C 0x00000200
+sysbus ReadDoubleWord 0x56025060
+lpdma1S IRQ0
+emulation RunFor "0.000004"
+sysbus ReadDoubleWord 0x28000108
+sysbus ReadDoubleWord 0x2800010C
+sysbus ReadDoubleWord 0x56025098
+sysbus ReadDoubleWord 0x5602509C
+sysbus ReadDoubleWord 0x560250A0
+sysbus ReadDoubleWord 0x56025060
+sysbus ReadDoubleWord 0x56025064
+lpdma1S IRQ0
+sysbus ReadDoubleWord 0x5602500C
+sysbus WriteDoubleWord 0x5602505C 0x00000100
+sysbus ReadDoubleWord 0x46025060
+lpdma1S IRQ0
+sysbus ReadDoubleWord 0x4602500C
+lpdma1S CompletedSingleCount
+lpdma1S CompletedBlockCount
+lpdma1S TimingApproximationCount
+
+# Direct-mode PAM conversions: zero/sign extension and right/left truncation.
+sysbus WriteByte 0x28000020 0x80
+sysbus WriteDoubleWord 0x28000120 0xFFFFFFFF
+sysbus WriteDoubleWord 0x56025090 0x00020000
+sysbus WriteDoubleWord 0x56025094 0x00000200
+sysbus WriteDoubleWord 0x56025098 1
+sysbus WriteDoubleWord 0x5602509C 0x28000020
+sysbus WriteDoubleWord 0x560250A0 0x28000120
+sysbus WriteDoubleWord 0x56025064 1
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x28000120
+sysbus WriteDoubleWord 0x5602505C 0x00007F00
+sysbus WriteDoubleWord 0x28000124 0x00000000
+sysbus WriteDoubleWord 0x56025090 0x00020800
+sysbus WriteDoubleWord 0x56025098 1
+sysbus WriteDoubleWord 0x560250A0 0x28000124
+sysbus WriteDoubleWord 0x56025064 1
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x28000124
+sysbus WriteWord 0x28000024 0xABCD
+sysbus WriteDoubleWord 0x28000128 0
+sysbus WriteDoubleWord 0x56025090 0x00000001
+sysbus WriteDoubleWord 0x56025098 2
+sysbus WriteDoubleWord 0x5602509C 0x28000024
+sysbus WriteDoubleWord 0x560250A0 0x28000128
+sysbus WriteDoubleWord 0x56025064 1
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x28000128
+sysbus WriteDoubleWord 0x2800012C 0
+sysbus WriteDoubleWord 0x56025090 0x00000801
+sysbus WriteDoubleWord 0x56025098 2
+sysbus WriteDoubleWord 0x560250A0 0x2800012C
+sysbus WriteDoubleWord 0x56025064 1
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x2800012C
+
+# A valid mapped peripheral endpoint is accessed through SystemBus.  A mapped
+# main-SRAM address and an unmapped peripheral address are both rejected.
+sysbus WriteDoubleWord 0x46020000 0xCAFEBABE
+sysbus WriteDoubleWord 0x28000140 0
+sysbus WriteDoubleWord 0x56025090 0x000A0002
+sysbus WriteDoubleWord 0x56025098 4
+sysbus WriteDoubleWord 0x5602509C 0x46020000
+sysbus WriteDoubleWord 0x560250A0 0x28000140
+sysbus WriteDoubleWord 0x56025064 1
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x28000140
+lpdma1S Reset
+sysbus WriteDoubleWord 0x20000000 0xDEADBEEF
+sysbus WriteDoubleWord 0x28000150 0x13579BDF
+sysbus WriteDoubleWord 0x56025090 0x00020002
+sysbus WriteDoubleWord 0x56025094 0x00000200
+sysbus WriteDoubleWord 0x56025098 4
+sysbus WriteDoubleWord 0x5602509C 0x20000000
+sysbus WriteDoubleWord 0x560250A0 0x28000150
+sysbus WriteDoubleWord 0x56025064 0x00000401
+sysbus ReadDoubleWord 0x56025060
+sysbus ReadDoubleWord 0x28000150
+lpdma1S InvalidAddressCount
+lpdma1S IRQ0
+sysbus WriteDoubleWord 0x56025064 0x00000401
+sysbus ReadDoubleWord 0x56025060
+lpdma1S InvalidProgrammingSequenceCount
+sysbus WriteDoubleWord 0x56025064 2
+sysbus WriteDoubleWord 0x5602505C 0x00007F00
+sysbus WriteDoubleWord 0x5602509C 0x46021000
+sysbus WriteDoubleWord 0x56025064 1
+sysbus ReadDoubleWord 0x56025060
+lpdma1S InvalidAddressCount
+lpdma1S BusErrorCount
+lpdma1S AbortCount
+
+# Secure channel state is shared by both aliases.  Nonsecure channel accesses
+# return zero/do nothing; MISR and SMISR separate nonsecure/secure IRQ state.
+lpdma1S Reset
+sysbus WriteDoubleWord 0x46025000 2
+sysbus ReadDoubleWord 0x56025000
+lpdma1S SecurityViolationCount
+sysbus WriteDoubleWord 0x56025000 2
+sysbus WriteDoubleWord 0x38000040 0xA1B2C3D4
+sysbus WriteDoubleWord 0x56025110 0x800A800A
+sysbus WriteDoubleWord 0x56025114 0x00000200
+sysbus WriteDoubleWord 0x56025118 4
+sysbus WriteDoubleWord 0x5602511C 0x38000040
+sysbus WriteDoubleWord 0x56025120 0x38000140
+sysbus ReadDoubleWord 0x46025110
+sysbus WriteDoubleWord 0x560250E4 0x00000101
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x38000140
+sysbus ReadDoubleWord 0x560250E0
+sysbus ReadDoubleWord 0x5602500C
+sysbus ReadDoubleWord 0x56025010
+lpdma1S IRQ1
+sysbus ReadDoubleWord 0x46025010
+sysbus WriteDoubleWord 0x460250DC 0x00000300
+sysbus ReadDoubleWord 0x560250E0
+lpdma1S SecurityViolationCount
+sysbus WriteDoubleWord 0x560250DC 0x00000300
+lpdma1S IRQ1
+sysbus WriteDoubleWord 0x56025000 0
+sysbus ReadDoubleWord 0x56025110
+
+# PRIVCFGR filtering, MISR visibility and write-once RCFGLOCKR.
+lpdma1S Reset
+sysbus WriteDoubleWord 0x46025004 1
+sysbus ReadDoubleWord 0x10000060
+sysbus ReadDoubleWord 0x46025060
+sysbus WriteDoubleWord 0x10000094 0x00000200
+lpdma1S PrivilegeViolationCount
+sysbus WriteDoubleWord 0x28000060 0x01020304
+sysbus WriteDoubleWord 0x56025090 0x000A000A
+sysbus WriteDoubleWord 0x56025094 0x00000200
+sysbus WriteDoubleWord 0x56025098 4
+sysbus WriteDoubleWord 0x5602509C 0x28000060
+sysbus WriteDoubleWord 0x560250A0 0x28000160
+sysbus WriteDoubleWord 0x56025064 0x00000101
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x1000000C
+sysbus ReadDoubleWord 0x4602500C
+lpdma1S PrivilegeAttributeApproximationCount
+sysbus WriteDoubleWord 0x56025008 1
+sysbus WriteDoubleWord 0x56025004 0
+sysbus ReadDoubleWord 0x46025004
+sysbus ReadDoubleWord 0x46025008
+sysbus WriteDoubleWord 0x46025008 2
+sysbus ReadDoubleWord 0x56025008
+lpdma1S SecurityViolationCount
+
+# LPTIM1/3 update requests are exact block requests 13 and 16.  A pulse starts
+# the complete block; enabling alone does not move data.
+lpdma1S Reset
+sysbus WriteDoubleWord 0x28000080 0x0A0B0C0D
+sysbus WriteDoubleWord 0x28000084 0x1A1B1C1D
+sysbus WriteDoubleWord 0x56025190 0x000A000A
+sysbus WriteDoubleWord 0x56025194 0x0000080D
+sysbus WriteDoubleWord 0x56025198 8
+sysbus WriteDoubleWord 0x5602519C 0x28000080
+sysbus WriteDoubleWord 0x560251A0 0x28000180
+sysbus WriteDoubleWord 0x56025164 0x00000301
+emulation RunFor "0.000010"
+sysbus ReadDoubleWord 0x28000180
+sysbus ReadDoubleWord 0x56025198
+lpdma1S OnGPIO 13 true
+lpdma1S GetRequestLevel 13
+lpdma1S OnGPIO 13 false
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x28000180
+sysbus ReadDoubleWord 0x56025198
+lpdma1S IRQ2
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x28000184
+sysbus ReadDoubleWord 0x56025160
+lpdma1S IRQ2
+sysbus WriteDoubleWord 0x28000090 0x5566AA55
+sysbus WriteDoubleWord 0x56025210 0x000A000A
+sysbus WriteDoubleWord 0x56025214 0x00000810
+sysbus WriteDoubleWord 0x56025218 4
+sysbus WriteDoubleWord 0x5602521C 0x28000090
+sysbus WriteDoubleWord 0x56025220 0x28000190
+sysbus WriteDoubleWord 0x560251E4 1
+lpdma1S OnGPIO 16 true
+lpdma1S OnGPIO 16 false
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x28000190
+sysbus ReadDoubleWord 0x560251E0
+
+# UE with single-request protocol is explicitly refused; encoded but unmapped
+# request 31 is accepted as an input level but cannot manufacture a transfer.
+sysbus WriteDoubleWord 0x56025110 0x00020002
+sysbus WriteDoubleWord 0x56025114 13
+sysbus WriteDoubleWord 0x56025118 4
+sysbus WriteDoubleWord 0x5602511C 0x28000080
+sysbus WriteDoubleWord 0x56025120 0x280001A0
+sysbus WriteDoubleWord 0x560250E4 1
+sysbus ReadDoubleWord 0x560250E0
+lpdma1S UnsupportedRequestProtocolCount
+sysbus WriteDoubleWord 0x560250DC 0x00007F00
+sysbus WriteDoubleWord 0x56025114 31
+sysbus WriteDoubleWord 0x560250E4 1
+lpdma1S OnGPIO 31 true
+lpdma1S GetRequestLevel 31
+sysbus ReadDoubleWord 0x560250E0
+lpdma1S UnsupportedRequestCount
+lpdma1S OnGPIO 31 false
+lpdma1S GetRequestLevel 31
+
+# Suspend completes after the in-flight atomic single, then resume continues.
+# RESET in the suspended steady state aborts while preserving BR1/SAR/DAR.
+lpdma1S Reset
+sysbus WriteDoubleWord 0x280000A0 0x11111111
+sysbus WriteDoubleWord 0x280000A4 0x22222222
+sysbus WriteDoubleWord 0x280000A8 0x33333333
+sysbus WriteDoubleWord 0x280000AC 0x44444444
+sysbus WriteDoubleWord 0x56025090 0x000A000A
+sysbus WriteDoubleWord 0x56025094 0x00000200
+sysbus WriteDoubleWord 0x56025098 16
+sysbus WriteDoubleWord 0x5602509C 0x280000A0
+sysbus WriteDoubleWord 0x560250A0 0x280001C0
+sysbus WriteDoubleWord 0x56025064 1
+emulation RunFor "0.000002"
+sysbus WriteDoubleWord 0x56025064 4
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x56025098
+sysbus ReadDoubleWord 0x56025060
+sysbus ReadDoubleWord 0x56025064
+lpdma1S CompletedSuspensionCount
+emulation RunFor "0.000010"
+sysbus ReadDoubleWord 0x56025098
+sysbus WriteDoubleWord 0x56025064 0
+emulation RunFor "0.000004"
+sysbus ReadDoubleWord 0x280001C8
+sysbus ReadDoubleWord 0x280001CC
+sysbus ReadDoubleWord 0x56025060
+sysbus ReadDoubleWord 0x56025064
+sysbus WriteDoubleWord 0x5602505C 0x00007F00
+sysbus WriteDoubleWord 0x56025098 16
+sysbus WriteDoubleWord 0x5602509C 0x280000A0
+sysbus WriteDoubleWord 0x560250A0 0x280001E0
+sysbus WriteDoubleWord 0x56025064 1
+emulation RunFor "0.000002"
+sysbus WriteDoubleWord 0x56025064 4
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x56025098
+sysbus WriteDoubleWord 0x56025064 2
+sysbus ReadDoubleWord 0x56025064
+sysbus ReadDoubleWord 0x56025060
+sysbus ReadDoubleWord 0x56025098
+sysbus ReadDoubleWord 0x5602509C
+sysbus ReadDoubleWord 0x560250A0
+lpdma1S AbortCount
+
+# Clock gate pauses a pending two-HCLK operation.  The RCC-style reset input
+# resets both aliases and blocks programming throughout its asserted level.
+lpdma1S Reset
+sysbus WriteDoubleWord 0x280000C0 0xFEEDC0DE
+sysbus WriteDoubleWord 0x56025090 0x00020002
+sysbus WriteDoubleWord 0x56025094 0x00000200
+sysbus WriteDoubleWord 0x56025098 4
+sysbus WriteDoubleWord 0x5602509C 0x280000C0
+sysbus WriteDoubleWord 0x560250A0 0x28000200
+lpdma1S OnGPIO 32 false
+sysbus WriteDoubleWord 0x56025064 1
+lpdma1S ClockRequest
+emulation RunFor "0.000010"
+sysbus ReadDoubleWord 0x28000200
+lpdma1S OnGPIO 32 true
+emulation RunFor "0.000002"
+sysbus ReadDoubleWord 0x28000200
+lpdma1S OnGPIO 33 true
+sysbus ReadDoubleWord 0x46025060
+sysbus WriteDoubleWord 0x56025098 0x1234
+sysbus ReadDoubleWord 0x46025098
+lpdma1S ResetAsserted
+lpdma1S OnGPIO 33 false
+lpdma1S ResetAsserted
+
+# Unsupported linked-list/trigger/autonomy/arbitration paths are rejected,
+# have visible error state and counters, and never write their destinations.
+lpdma1S Reset
+sysbus WriteDoubleWord 0x280000E0 0x11112222
+sysbus WriteDoubleWord 0x28000220 0xAAAAAAAA
+sysbus WriteDoubleWord 0x56025090 0x00020002
+sysbus WriteDoubleWord 0x56025094 0x00000200
+sysbus WriteDoubleWord 0x56025098 4
+sysbus WriteDoubleWord 0x5602509C 0x280000E0
+sysbus WriteDoubleWord 0x560250A0 0x28000220
+sysbus WriteDoubleWord 0x560250CC 4
+sysbus WriteDoubleWord 0x56025064 1
+sysbus ReadDoubleWord 0x56025060
+sysbus ReadDoubleWord 0x28000220
+lpdma1S RejectedLinkedListCount
+sysbus WriteDoubleWord 0x560250CC 0
+sysbus WriteDoubleWord 0x56025094 0x01000200
+sysbus WriteDoubleWord 0x56025064 1
+sysbus ReadDoubleWord 0x56025060
+lpdma1S RejectedTriggerCount
+lpdma1S SetAutonomousMode true
+lpdma1S RejectedAutonomousCount
+sysbus WriteDoubleWord 0x5602505C 0x00007F00
+sysbus WriteDoubleWord 0x56025094 0x00000200
+sysbus WriteDoubleWord 0x56025098 8
+sysbus WriteDoubleWord 0x5602509C 0x280000E0
+sysbus WriteDoubleWord 0x560250A0 0x28000240
+sysbus WriteDoubleWord 0x56025064 1
+sysbus WriteDoubleWord 0x56025110 0x00020002
+sysbus WriteDoubleWord 0x56025114 0x00000200
+sysbus WriteDoubleWord 0x56025118 4
+sysbus WriteDoubleWord 0x5602511C 0x280000E0
+sysbus WriteDoubleWord 0x56025120 0x28000260
+sysbus WriteDoubleWord 0x560250E4 1
+sysbus ReadDoubleWord 0x560250E0
+sysbus ReadDoubleWord 0x28000260
+lpdma1S RejectedArbitrationCount
+emulation RunFor "0.000004"
+sysbus ReadDoubleWord 0x28000240
+lpdma1S BehavioralGapEventCount
+
+# Reserved accesses are read-as-zero/write-ignored and counted.
+sysbus ReadDoubleWord 0x56025014
+sysbus WriteDoubleWord 0x56025014 0xFFFFFFFF
+sysbus WriteDoubleWord 0x56025060 0xFFFFFFFF
+lpdma1S UnsupportedRegisterAccessCount
+lpdma1S UnsupportedSignalCount
+lpdma1S OnGPIO 34 true
+lpdma1S UnsupportedSignalCount

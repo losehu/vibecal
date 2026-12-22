@@ -1,0 +1,32 @@
+// Standalone STM32U575 watchdog platform.
+//
+// 1 MHz LSI makes one IWDG kernel cycle 1 us. 4.096 MHz PCLK makes a
+// WWDG WDGTB=0 counter step exactly 1 ms. The explicit clock values make the
+// public digital timing boundaries deterministic; the IWDG model still marks
+// the absent target-specific LSI/PVT characterization as a fidelity gap.
+
+rcc: Memory.MappedMemory @ sysbus 0x46020C00
+    size: 0x400
+
+iwdgS: STMCAL.STM32U5_IWDG @ sysbus 0x50003000
+    lsiFrequency: 1000000
+    lsiFrequencyIsMeasured: false
+    rcc: rcc
+    secureAlias: true
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ClockInterfaces.cs
+        include @../peripherals/STMCAL_STM32U5Watchdogs.cs
+
+iwdgNS: STMCAL.STM32U5_IWDG @ sysbus 0x40003000
+    secureAlias: false
+    sharedWatchdog: iwdgS
+
+wwdgS: STMCAL.STM32U5_WWDG @ sysbus 0x50002C00
+    pclkFrequency: 4096000
+    rcc: rcc
+    clockEnabled: true
+    secureAlias: true
+
+wwdgNS: STMCAL.STM32U5_WWDG @ sysbus 0x40002C00
+    secureAlias: false
+    sharedWatchdog: wwdgS

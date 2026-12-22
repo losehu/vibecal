@@ -1,0 +1,57 @@
+diff --git a/py/mpz.c b/py/mpz.c
+index 5a4d7d27d..846275c58 100644
+--- a/py/mpz.c
++++ b/py/mpz.c
+@@ -28,14 +28,25 @@
+ #include <assert.h>
+ 
+ #include "py/mpz.h"
++#include "py/runtime.h"
+ 
+ #if MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_MPZ
+ 
++#ifndef MICROPY_LONGINT_IMPL_MPZ_CHECK_CANCEL
++#define MICROPY_LONGINT_IMPL_MPZ_CHECK_CANCEL() (0)
++#endif
++
+ #define DIG_SIZE (MPZ_DIG_SIZE)
+ #define DIG_MASK ((MPZ_LONG_1 << DIG_SIZE) - 1)
+ #define DIG_MSB  (MPZ_LONG_1 << (DIG_SIZE - 1))
+ #define DIG_BASE (MPZ_LONG_1 << DIG_SIZE)
+ 
++static void mpz_check_cancel(void) {
++    if (MICROPY_LONGINT_IMPL_MPZ_CHECK_CANCEL()) {
++        mp_raise_type(&mp_type_KeyboardInterrupt);
++    }
++}
++
+ /*
+  mpz is an arbitrary precision integer type with a public API.
+ 
+@@ -437,6 +448,8 @@ static size_t mpn_mul(mpz_dig_t *idig, mpz_dig_t *jdig, size_t jlen, mpz_dig_t *
+     size_t ilen = 0;
+ 
+     for (; klen > 0; --klen, ++idig, ++kdig) {
++        mpz_check_cancel();
++
+         mpz_dig_t *id = idig;
+         mpz_dbl_dig_t carry = 0;
+ 
+@@ -1338,6 +1351,8 @@ void mpz_pow_inpl(mpz_t *dest, const mpz_t *lhs, const mpz_t *rhs) {
+     mpz_set_from_int(dest, 1);
+ 
+     while (n->len > 0) {
++        mpz_check_cancel();
++
+         if ((n->dig[0] & 1) != 0) {
+             mpz_mul_inpl(dest, dest, x);
+         }
+@@ -1373,6 +1388,8 @@ void mpz_pow3_inpl(mpz_t *dest, const mpz_t *lhs, const mpz_t *rhs, const mpz_t
+     mpz_init_zero(&quo);
+ 
+     while (n->len > 0) {
++        mpz_check_cancel();
++
+         if ((n->dig[0] & 1) != 0) {
+             mpz_mul_inpl(dest, dest, x);
+             mpz_divmod_inpl(&quo, dest, dest, mod);

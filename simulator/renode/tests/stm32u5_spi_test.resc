@@ -1,0 +1,147 @@
+:name: STM32U575 SPI1/SPI2/SPI3 behavioral-partial regression
+:description: Verify U575 reset maps, S/NS aliases, real ISPIPeripheral transfers, FIFO packing, IRQ, RCC inputs and SPI3 limits.
+
+mach create "stm32u575-spi-test"
+machine LoadPlatformDescription @simulator/renode/tests/stm32u5_spi_test.repl
+
+# Reset image and one physical object behind each security alias.
+spi1 Size
+spi1 GetSPINumber
+spi1 HasConnectedPeripheral
+sysbus ReadDoubleWord 0x40013000
+sysbus ReadDoubleWord 0x50013008
+sysbus ReadDoubleWord 0x4001300C
+sysbus ReadDoubleWord 0x50013014
+sysbus ReadDoubleWord 0x40013040
+sysbus WriteByte 0x5001300E 0x40
+sysbus ReadDoubleWord 0x4001300C
+
+# One 32-bit TXDR write packs four 8-bit frames, which traverse the attached
+# DummySPISlave in least-significant-frame-first order. Its queued replies
+# prove that RXDR is sourced by ISPIPeripheral.Transmit, not injected state.
+spi1 Reset
+spi1.spi1Slave EnqueueValue 0xA1
+spi1.spi1Slave EnqueueValue 0xB2
+spi1.spi1Slave EnqueueValue 0xC3
+spi1.spi1Slave EnqueueValue 0xD4
+sysbus WriteDoubleWord 0x5001300C 0x00400000
+sysbus WriteDoubleWord 0x40013004 0x00000004
+sysbus WriteDoubleWord 0x50013010 0x00000008
+sysbus WriteDoubleWord 0x40013000 0x00000001
+sysbus WriteDoubleWord 0x50013020 0x44332211
+sysbus ReadDoubleWord 0x40013014
+spi1 IRQ
+sysbus WriteDoubleWord 0x50013000 0x00000201
+sysbus ReadDoubleWord 0x40013014
+spi1 IRQ
+sysbus ReadDoubleWord 0x50013030
+sysbus ReadDoubleWord 0x40013014
+spi1 GetTransmittedFrameCount
+spi1 GetTransmittedByteCount
+spi1 GetUntimedFrameCount
+spi1 GetReceiveFifoFrameCount
+spi1 GetTransmitFifoFrameCount
+spi1 GetUnsupportedModeUseCount
+spi1 GetConfigurationViolationCount
+sysbus WriteDoubleWord 0x40013010 0x00000000
+spi1 IRQ
+sysbus WriteDoubleWord 0x50013018 0x00000018
+sysbus ReadDoubleWord 0x40013014
+
+# Byte access is one 8-bit frame; halfword access packs two frames. Secure
+# writes and non-secure reads continue to observe the same FIFO state.
+spi1 Reset
+spi1.spi1Slave EnqueueValue 0x5A
+sysbus WriteDoubleWord 0x4001300C 0x00400000
+sysbus WriteDoubleWord 0x50013004 0x00000001
+sysbus WriteDoubleWord 0x40013000 0x00000001
+sysbus WriteByte 0x50013020 0xA5
+sysbus WriteDoubleWord 0x40013000 0x00000201
+sysbus ReadByte 0x50013030
+spi1 GetTransmittedFrameCount
+spi1 GetTransmittedByteCount
+
+spi1 Reset
+spi1.spi1Slave EnqueueValue 0x34
+spi1.spi1Slave EnqueueValue 0x12
+sysbus WriteDoubleWord 0x5001300C 0x00400000
+sysbus WriteDoubleWord 0x40013004 0x00000002
+sysbus WriteDoubleWord 0x50013000 0x00000001
+sysbus WriteWord 0x40013020 0xBEEF
+sysbus WriteDoubleWord 0x50013000 0x00000201
+sysbus ReadWord 0x40013030
+spi1 GetTransmittedFrameCount
+spi1 GetTransmittedByteCount
+
+# With DSIZE=16, a halfword is exactly one frame and a byte access is
+# forbidden. MSB-first wire byte order is reflected by the queued response.
+spi1 Reset
+spi1.spi1Slave EnqueueValue 0xBE
+spi1.spi1Slave EnqueueValue 0xEF
+sysbus WriteDoubleWord 0x40013008 0x0007000F
+sysbus WriteDoubleWord 0x5001300C 0x00400000
+sysbus WriteDoubleWord 0x40013004 0x00000001
+sysbus WriteDoubleWord 0x50013000 0x00000001
+sysbus WriteWord 0x40013020 0x1234
+sysbus WriteDoubleWord 0x50013000 0x00000201
+sysbus ReadWord 0x40013030
+spi1 GetTransmittedFrameCount
+spi1 GetTransmittedByteCount
+sysbus WriteByte 0x50013020 0xAA
+spi1 GetInvalidAccessCount
+
+# TXPIE follows live TXP only while SPE is enabled; RM0456 blocks all pending
+# SPI requests except MODF while SPE=0.
+spi1 Reset
+sysbus WriteDoubleWord 0x40013010 0x00000002
+spi1 IRQ
+sysbus WriteDoubleWord 0x50013000 0x00000001
+spi1 IRQ
+sysbus WriteDoubleWord 0x40013000 0x00000000
+spi1 IRQ
+
+# RCC gate input suppresses bus transactions without changing state. RCC
+# reset input clears the physical state and is held dominant until released.
+sysbus WriteDoubleWord 0x4001300C 0x00400000
+spi1 OnGPIO 0 false
+sysbus ReadDoubleWord 0x5001300C
+sysbus WriteDoubleWord 0x4001300C 0x00000000
+spi1 GetClockGatedAccessCount
+spi1 OnGPIO 0 true
+sysbus ReadDoubleWord 0x5001300C
+spi1 OnGPIO 1 true
+sysbus ReadDoubleWord 0x40013008
+spi1 OnGPIO 1 false
+sysbus ReadDoubleWord 0x50013008
+sysbus ReadDoubleWord 0x4001300C
+spi1 GetResetAsserted
+
+# SPI2 has the same full-featured reset contract and a distinct physical bus.
+spi2 GetSPINumber
+spi2 HasConnectedPeripheral
+sysbus ReadDoubleWord 0x40003808
+sysbus WriteDoubleWord 0x5000380C 0x00400000
+sysbus ReadDoubleWord 0x4000380C
+
+# SPI3 is limited to an 8-byte FIFO, 8/16-bit DSIZE, a 10-bit TSIZE and no
+# CTSIZE field. Nine queued 8-bit frames overflow its TxFIFO before CSTART.
+spi3 GetSPINumber
+spi3 HasConnectedPeripheral
+sysbus ReadDoubleWord 0x46002008
+sysbus WriteDoubleWord 0x56002004 0x0000FFFF
+sysbus ReadDoubleWord 0x46002004
+sysbus WriteDoubleWord 0x5600200C 0x00400000
+sysbus WriteDoubleWord 0x46002000 0x00000001
+sysbus WriteDoubleWord 0x56002020 0x04030201
+sysbus WriteDoubleWord 0x46002020 0x08070605
+sysbus WriteByte 0x56002020 0x09
+spi3 GetTransmitFifoFrameCount
+spi3 GetInvalidAccessCount
+sysbus ReadDoubleWord 0x46002014
+spi3 Reset
+sysbus WriteDoubleWord 0x56002008 0x0007001F
+spi3 GetConfigurationViolationCount
+sysbus ReadDoubleWord 0x46002008
+
+spi1 GetUntimedFrameCount
+quit

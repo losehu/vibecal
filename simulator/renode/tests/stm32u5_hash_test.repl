@@ -1,0 +1,11 @@
+// Standalone STM32U575 HASH with one physical state behind S/NS aliases.
+
+hash: STMCAL.STM32U5_HASH @ {
+        sysbus new Bus.BusRangeRegistration { address: 0x420C0400; size: 0x400 };
+        sysbus new Bus.BusRangeRegistration { address: 0x520C0400; size: 0x400 }
+    }
+    hclkFrequency: 1000000
+    clockEnabled: true
+    preinit:
+        include @../peripherals/STMCAL_STM32U5ClockInterfaces.cs
+        include @../peripherals/STMCAL_STM32U5HASH.cs
